@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import mitre, risk
 from .db.models import Alert, AlertRule, Asset
 from .incidents import TACTIC_TASKS, entity_of
+from .products import alert_product
 
 IMPACT = {"TA0043": "Reconnaissance: no impact yet; it usually precedes an attempt against what was found.",
           "TA0001": "Initial access: an outside party may have gained a foothold on the targeted system or account.",
@@ -69,7 +70,8 @@ async def related_events(ch, a: Alert, limit: int = 12) -> list[dict]:
     return rows
 
 
-async def build(s: AsyncSession, ch, a: Alert) -> dict:
+async def build(s: AsyncSession, ch, a: Alert, products: list[str] | None = None) -> dict:
+    """The investigation brief of one alert. `products`: the caller's products; related alerts of other products are left out."""
     rule = (await s.execute(select(AlertRule).where(AlertRule.key == a.rule_key))).scalar_one_or_none()
     ev = a.evidence or {}
     kind, entity = entity_of(a)
@@ -83,6 +85,8 @@ async def build(s: AsyncSession, ch, a: Alert) -> dict:
     others = []
     if entity:
         for o in (await s.execute(select(Alert).where(Alert.id != a.id, Alert.last_seen >= since).order_by(Alert.last_seen.desc()).limit(500))).scalars():
+            if products is not None and alert_product(o.rule_key) not in products:
+                continue
             if entity_of(o) == (kind, entity) or (a.src_ip and a.src_ip in (o.src_ip, o.dst_ip)):
                 others.append({"id": o.id, "name": o.name, "severity": o.severity, "status": o.status, "last_seen": _iso(o.last_seen),
                                "techniques": (o.mitre or {}).get("techniques") or []})

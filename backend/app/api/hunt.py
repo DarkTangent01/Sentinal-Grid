@@ -25,6 +25,7 @@ from ..db.ch import ClickHouse
 from ..db.models import (Alert, AlertRule, Asset, AutomationRule, AutomationRun, Bookmark, HuntingQuery, Incident,
                          IncidentComment, NotificationChannel, User, Watchlist, WatchlistItem, Workbook)
 from ..db.pg import get_session
+from ..products import products_of
 from ..watchlists import KINDS, MAX_ITEMS, NAME, load_watchlists, parse_items
 from .deps import audit, ch_dep, csv_safe, current_user, iso, require_admin
 
@@ -900,8 +901,9 @@ async def sigma_convert(body: dict, _: User = Depends(current_user), s: AsyncSes
     text = str(body.get("yaml", ""))
     if len(text) > 100_000:
         raise HTTPException(422, "rule too large")
+    from starlette.concurrency import run_in_threadpool
     try:
-        out = convert(text)
+        out = await run_in_threadpool(convert, text)       # off the event loop: one rule must not stall other requests
         compile_pipeline(out["query"], await load_watchlists(s, watchlist_names(out["query"])))
     except SigmaError as e:
         raise HTTPException(422, f"cannot convert: {e}")
@@ -935,7 +937,7 @@ async def ai_query(body: dict, request: Request, user: User = Depends(current_us
 async def ai_incident_summary(iid: int, request: Request, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     from .. import ai
     inc = await s.get(Incident, iid)
-    if not inc:
+    if not inc or ((inc.category or "security") != "security" and "nms" not in products_of(user)):
         raise HTTPException(404, "not found")
     alerts = (await s.execute(select(Alert).where(Alert.incident_id == iid).order_by(Alert.first_seen).limit(50))).scalars().all()
     comments = (await s.execute(select(IncidentComment).where(IncidentComment.incident_id == iid).order_by(IncidentComment.ts.desc())

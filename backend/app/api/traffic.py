@@ -291,12 +291,23 @@ async def detections(status: list[str] = Query(default=[]), severity: list[str] 
     return {"items": [_det_out(a) for a in rows], "total": int(total), "open_by_severity": counts}
 
 
-@router.get("/detections/{did}")
-async def detection(did: int, _: User = Depends(NEED_DET), s: AsyncSession = Depends(get_session)):
+def _site_scoped(user: User) -> bool:
+    return user.role != "admin" and bool([x for x in (user.sites or []) if x and x.strip()])
+
+
+async def _detection(s: AsyncSession, did: int, user: User) -> Alert:
+    """A traffic detection the caller may see: the same site predicate as the list (unsited detections only for unscoped accounts)."""
     a = await s.get(Alert, did)
     if not a or a.rule_key not in DETECTION_KEYS:
         raise HTTPException(404, "not found")
-    return _det_out(a)
+    if _site_scoped(user) and not any(site_allowed(user, x) for x in (a.sites or [""])):
+        raise HTTPException(404, "not found")
+    return a
+
+
+@router.get("/detections/{did}")
+async def detection(did: int, user: User = Depends(NEED_DET), s: AsyncSession = Depends(get_session)):
+    return _det_out(await _detection(s, did, user))
 
 
 class DetectionPatch(BaseModel):
@@ -308,9 +319,7 @@ class DetectionPatch(BaseModel):
 @router.patch("/detections/{did}")
 async def update_detection(did: int, body: DetectionPatch, request: Request, user: User = Depends(NEED_DET), s: AsyncSession = Depends(get_session)):
     """Acknowledge (investigating), resolve, assign, or add resolution notes."""
-    a = await s.get(Alert, did)
-    if not a or a.rule_key not in DETECTION_KEYS:
-        raise HTTPException(404, "not found")
+    a = await _detection(s, did, user)
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(a, k, v)
     await s.commit()
@@ -326,9 +335,9 @@ class SuppressIn(BaseModel):
 
 @router.post("/detections/{did}/suppress")
 async def suppress_detection(did: int, body: SuppressIn, request: Request, user: User = Depends(NEED_RULES), s: AsyncSession = Depends(get_session)):
-    a = await s.get(Alert, did)
-    if not a or a.rule_key not in DETECTION_KEYS:
-        raise HTTPException(404, "not found")
+    a = await _detection(s, did, user)
+    if body.scope == "rule" and _site_scoped(user):
+        raise HTTPException(403, "a rule-wide suppression affects every site; it needs an account without a site restriction")
     until = datetime.now(timezone.utc) + timedelta(hours=body.hours) if body.hours else None
     s.add(Suppression(rule_key=a.rule_key, group_key=a.group_key if body.scope == "group" else "*", until=until, reason=body.reason,
                       created_by=user.username))

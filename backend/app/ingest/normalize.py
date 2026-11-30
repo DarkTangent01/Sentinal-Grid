@@ -53,7 +53,7 @@ def _int(v, maxv: int | None = None):
     except ValueError:
         try:
             n = int(float(str(v)))
-        except ValueError:
+        except (ValueError, OverflowError):     # "inf", "nan", huge exponents
             return None
     if n < 0 or (maxv is not None and n > maxv):
         return None
@@ -63,7 +63,7 @@ def _int(v, maxv: int | None = None):
 def parse_event_time(f: dict) -> tuple[datetime, bool]:
     """Returns (utc_time, trusted). trusted=False when we had to fall back to ingest time."""
     et = str(f.get("eventtime", "")).strip()
-    if et.isdigit():
+    if et.isascii() and et.isdigit() and len(et) <= 20:   # str.isdigit() also accepts Unicode digits int() rejects
         n = int(et)
         if n > 10**17:
             sec = n / 1e9

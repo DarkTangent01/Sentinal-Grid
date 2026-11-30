@@ -136,6 +136,8 @@ async def server_create(body: ServerIn, request: Request, user: User = Depends(c
         raise HTTPException(409, "a server with this name exists")
     if body.kind == "managed" and (await s.execute(select(TacServer).where(TacServer.kind == "managed"))).scalars().first():
         raise HTTPException(409, "one managed server per SIEM (it shares the agent volume); add other servers as external")
+    if body.kind == "managed" and body.environment != "production" and user.role != "admin":
+        raise HTTPException(403, "only an administrator can add the managed server outside the production environment")
     x = TacServer(**body.model_dump(), created_by=user.username)
     s.add(x)
     await s.commit()
@@ -150,10 +152,15 @@ async def server_update(sid: int, body: ServerIn, request: Request, user: User =
     _check_server_addr(body.management_address)
     if body.kind != x.kind:
         raise HTTPException(422, "the server kind cannot change; add a new server instead")
+    previous_env = x.environment
+    if x.kind == "managed" and previous_env == "production" and body.environment != "production" and user.role != "admin":
+        # a production managed server always needs deploy approval; relabelling it would remove that gate
+        raise HTTPException(403, "only an administrator can move a managed production server to another environment")
     for k, v in body.model_dump().items():
         setattr(x, k, v)
     await s.commit()
-    await audit(s, request, user.username, "tacacs_server_update", x.name, {"monitoring": x.monitoring})
+    await audit(s, request, user.username, "tacacs_server_update", x.name,
+                {"monitoring": x.monitoring, "environment": x.environment, "previous_environment": previous_env})
     return _server_out(x)
 
 
@@ -427,6 +434,12 @@ async def source_update(xid: int, body: SourceIn, request: Request, user: User =
     await _need(s, request, user, "policy_admin", "identity_source_update", str(xid))
     x = await _get(s, TacIdentitySource, xid, "identity source")
     st = _validate_source(body)
+    old = x.settings or {}
+    moved = (sorted(old.get("hosts") or []) != sorted(st.get("hosts") or []) or bool(old.get("starttls")) != bool(st.get("starttls"))
+             or (old.get("bind_dn") or "") != (st.get("bind_dn") or ""))
+    if moved and x.bind_secret_ciphertext and not body.bind_password:
+        # the stored bind password was entered for the old directory; it must not follow the source to a new one
+        raise HTTPException(422, "re-enter the bind password when changing the LDAP hosts, StartTLS or bind DN")
     x.name, x.enabled, x.settings = body.name, body.enabled, st
     if body.bind_password:
         x.bind_secret_ciphertext = S.seal(body.bind_password)
@@ -1197,7 +1210,11 @@ async def put_settings(body: SettingsIn, request: Request, user: User = Depends(
             raise HTTPException(422, "tester address cannot be loopback / unspecified / multicast")
         tester = str(net.network_address) if net.num_addresses == 1 else str(net)
     row = await S.get_settings_row(s)
-    data = {**S.DEFAULT_SETTINGS, **(row.data or {}), **body.model_dump(exclude={"rotate_tester_secret"}), "client_networks": nets, "tester_address": tester}
+    current = {**S.DEFAULT_SETTINGS, **(row.data or {})}
+    if current.get("require_approval", True) and not body.require_approval and user.role != "admin":
+        # the deploy approval gate must not be switched off by the role that requests deploys
+        raise HTTPException(403, "only an administrator can turn off deploy approval")
+    data = {**current, **body.model_dump(exclude={"rotate_tester_secret"}), "client_networks": nets, "tester_address": tester}
     shown = None
     if tester and (body.rotate_tester_secret or not data.get("tester_secret_ciphertext")):
         shown = "generated"

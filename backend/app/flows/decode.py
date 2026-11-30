@@ -133,7 +133,7 @@ def _templates_v9(body: bytes, key0: tuple, cache: Templates, ipfix: bool) -> No
                 fid = 0x8000 | (fid & 0x7FFF)
                 off += 4
             fields.append((fid, flen))
-        if count:
+        if count and any(fl for _, fl in fields):    # a template whose records take no bytes could never be decoded
             cache.put(key0 + (tid,), fields)
 
 
@@ -159,10 +159,14 @@ def _flowsets(data: bytes, start: int, end: int, exporter: str, domain: int, cac
                 p = 0
                 while p < len(body) and (len(body) - p) >= max(fixed, 1):
                     try:
-                        vals, p = _data_record(fields, body, p, ipfix)
+                        vals, np_ = _data_record(fields, body, p, ipfix)
                     except (ValueError, IndexError, struct.error):
                         errors += 1
                         break
+                    if np_ <= p:                   # no progress (malformed template): stop instead of looping forever
+                        errors += 1
+                        break
+                    p = np_
                     r = _normalise(vals, ts, "ipfix" if ipfix else "netflow9", 1)
                     if r:
                         out.append(r)

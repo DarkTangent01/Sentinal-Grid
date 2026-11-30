@@ -18,6 +18,7 @@ from ..db.models import (
     User,
 )
 from ..db.pg import get_session
+from ..products import products_of
 from ..incidents import (
     OPEN,
     SEV,
@@ -52,8 +53,10 @@ async def list_incidents(status: list[str] = Query(default=[]), severity: list[s
                          q: str | None = Query(None, max_length=128), page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200),
                          category: str = Query("security", pattern=r"^(security|wan|all)$"),
                          stage: list[str] = Query(default=[]), escalated: bool | None = None,
-                         _: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+                         user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     """category: security cases by default; ISP / WAN incidents live under /api/wan/incidents (category "wan")."""
+    if category != "security" and "nms" not in products_of(user):
+        raise HTTPException(403, "ISP / WAN incidents belong to Sentinel NMS")
     qy = select(Incident) if category == "all" else select(Incident).where(Incident.category == category)
     if stage:
         qy = qy.where(Incident.stage.in_(stage))
@@ -95,10 +98,8 @@ async def incident_stats(days: int = Query(30, ge=1, le=365), _: User = Depends(
 
 
 @router.get("/incidents/{iid}")
-async def get_incident(iid: int, _: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await s.get(Incident, iid)
-    if not i:
-        raise HTTPException(404, "not found")
+async def get_incident(iid: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    i = await _incident(s, iid, user)
     alerts = (await s.execute(select(Alert).where(Alert.incident_id == iid).order_by(Alert.first_seen))).scalars().all()
     comments = (await s.execute(select(IncidentComment).where(IncidentComment.incident_id == iid).order_by(IncidentComment.ts))).scalars().all()
     timeline = sorted([{"ts": iso(a.first_seen), "kind": "alert", "title": a.name, "severity": a.severity, "ref": a.id,
@@ -154,9 +155,7 @@ async def incident_from_alert(alert_id: int, body: FromAlertIn, request: Request
 
 @router.post("/incidents/{iid}/escalate")
 async def escalate_incident(iid: int, body: EscalateIn, request: Request, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await s.get(Incident, iid)
-    if not i:
-        raise HTTPException(404, "not found")
+    i = await _incident(s, iid, user)
     await escalate(s, i, user.username, body.to.strip(), body.reason.strip())
     await s.commit()
     await audit(s, request, user.username, "incident_escalate", str(iid), {"to": body.to})
@@ -164,12 +163,10 @@ async def escalate_incident(iid: int, body: EscalateIn, request: Request, user: 
 
 
 @router.get("/incidents/{iid}/timeline")
-async def incident_timeline(iid: int, _: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+async def incident_timeline(iid: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     """One ordered timeline: detections (first / last seen per alert), every status, stage, assignment and escalation
     change, comments, evidence and completed tasks."""
-    i = await s.get(Incident, iid)
-    if not i:
-        raise HTTPException(404, "not found")
+    i = await _incident(s, iid, user)
     items = [{"at": iso(i.created_at), "kind": "created", "who": "system", "text": f"Incident opened: {i.title}"}]
     for a in (await s.execute(select(Alert).where(Alert.incident_id == iid).order_by(Alert.first_seen))).scalars():
         tech = ", ".join((a.mitre or {}).get("techniques") or [])
@@ -191,9 +188,7 @@ async def incident_timeline(iid: int, _: User = Depends(current_user), s: AsyncS
 
 @router.patch("/incidents/{iid}")
 async def update_incident(iid: int, body: IncidentPatch, request: Request, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await s.get(Incident, iid)
-    if not i:
-        raise HTTPException(404, "not found")
+    i = await _incident(s, iid, user)
     data = body.model_dump(exclude_unset=True)
     if (data.get("status") in ("resolved", "closed") or data.get("stage") == "closed") and not (data.get("closure_reason") or i.closure_reason):
         raise HTTPException(422, "closure_reason is required to resolve or close an incident")
@@ -226,8 +221,7 @@ class CommentIn(BaseModel):
 
 @router.post("/incidents/{iid}/comments", status_code=201)
 async def add_comment(iid: int, body: CommentIn, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    if not await s.get(Incident, iid):
-        raise HTTPException(404, "not found")
+    await _incident(s, iid, user)
     c = IncidentComment(incident_id=iid, author=user.username, kind="comment", body=body.body)
     s.add(c)
     await s.commit()
@@ -242,9 +236,7 @@ class EvidenceIn(BaseModel):
 
 @router.post("/incidents/{iid}/evidence", status_code=201)
 async def add_evidence(iid: int, body: EvidenceIn, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await s.get(Incident, iid)
-    if not i:
-        raise HTTPException(404, "not found")
+    i = await _incident(s, iid, user)
     if body.type == "link" and not body.ref.lower().startswith(("https://", "http://")):
         raise HTTPException(422, "links must start with http(s)://")
     item = {**body.model_dump(), "added_by": user.username, "at": datetime.now(timezone.utc).isoformat()}
@@ -262,17 +254,23 @@ class TaskPatch(BaseModel):
     done: bool
 
 
-async def _incident(s: AsyncSession, iid: int) -> Incident:
+async def _incident(s: AsyncSession, iid: int, user: User) -> Incident:
+    """An incident reachable through the Grid routes: security cases, plus ISP / WAN incidents (category "wan", owned by
+    Sentinel NMS) only for accounts that also hold the NMS product."""
     i = await s.get(Incident, iid)
-    if not i:
+    if not i or not _category_allowed(user, i.category):
         raise HTTPException(404, "not found")
     return i
+
+
+def _category_allowed(user: User, category: str | None) -> bool:
+    return (category or "security") == "security" or "nms" in products_of(user)
 
 
 @router.post("/incidents/{iid}/tasks", status_code=201)
 async def add_task(iid: int, body: TaskIn, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     import secrets
-    i = await _incident(s, iid)
+    i = await _incident(s, iid, user)
     if len(i.tasks or []) >= 50:
         raise HTTPException(422, "an incident holds at most 50 tasks")
     t = {"id": secrets.token_hex(4), "text": body.text.strip(), "done": False, "added_by": user.username}
@@ -283,7 +281,7 @@ async def add_task(iid: int, body: TaskIn, user: User = Depends(current_user), s
 
 @router.patch("/incidents/{iid}/tasks/{tid}")
 async def set_task(iid: int, tid: str, body: TaskPatch, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await _incident(s, iid)
+    i = await _incident(s, iid, user)
     tasks = [dict(t) for t in (i.tasks or [])]
     t = next((x for x in tasks if x["id"] == tid), None)
     if not t:
@@ -298,8 +296,8 @@ async def set_task(iid: int, tid: str, body: TaskPatch, user: User = Depends(cur
 
 
 @router.delete("/incidents/{iid}/tasks/{tid}")
-async def delete_task(iid: int, tid: str, _: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    i = await _incident(s, iid)
+async def delete_task(iid: int, tid: str, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    i = await _incident(s, iid, user)
     i.tasks = [t for t in (i.tasks or []) if t["id"] != tid]
     await s.commit()
     return {"ok": True}
@@ -313,7 +311,7 @@ class LinkIn(BaseModel):
 async def link_incident(iid: int, body: LinkIn, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     if body.incident_id == iid:
         raise HTTPException(422, "an incident cannot be linked to itself")
-    a, b = await _incident(s, iid), await _incident(s, body.incident_id)
+    a, b = await _incident(s, iid, user), await _incident(s, body.incident_id, user)
     a.linked = sorted(set(a.linked or []) | {b.id})
     b.linked = sorted(set(b.linked or []) | {a.id})
     s.add(IncidentComment(incident_id=a.id, author=user.username, kind="system", body=f"Linked to incident #{b.id}"))
@@ -323,8 +321,8 @@ async def link_incident(iid: int, body: LinkIn, user: User = Depends(current_use
 
 
 @router.delete("/incidents/{iid}/links/{other}")
-async def unlink_incident(iid: int, other: int, _: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    a = await _incident(s, iid)
+async def unlink_incident(iid: int, other: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    a = await _incident(s, iid, user)
     a.linked = [x for x in (a.linked or []) if x != other]
     b = await s.get(Incident, other)
     if b:

@@ -89,6 +89,8 @@ def _map(sel: dict) -> str:
             raise SigmaError(f"modifier(s) {sorted(unsupported)} are not supported")
         f = _field(name)
         vals = val if isinstance(val, list) else [val]
+        if any(isinstance(v, (list, dict)) for v in vals):
+            raise SigmaError(f"field '{name}' must have a value or a list of values")
         exprs = [_value_expr(f, mods, v) for v in vals]
         joiner = " AND " if "all" in mods else " OR "
         parts.append(exprs[0] if len(exprs) == 1 else "(" + joiner.join(exprs) + ")")
@@ -136,7 +138,7 @@ def _condition(cond: str, sels: dict[str, str]) -> str:
             m = re.fullmatch(r"(\d+|all) of ([\w*]+)", t, re.I)
             if m:
                 pat = m.group(2)
-                names = list(sels) if pat == "them" else [n for n in sels if re.fullmatch(pat.replace("*", ".*"), n)]
+                names = list(sels) if pat == "them" else [n for n in sels if _glob(pat, n)]
                 if not names:
                     raise SigmaError(f"'{t}' matches no selection")
                 if m.group(1).lower() == "all":
@@ -152,9 +154,40 @@ def _condition(cond: str, sels: dict[str, str]) -> str:
     return " ".join(out)
 
 
+class _NoAliasLoader(yaml.SafeLoader):
+    """Safe loader that refuses YAML aliases: nested aliases expand exponentially when the rule is turned into text."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise SigmaError("YAML anchors / aliases are not supported in imported rules")
+        return super().compose_node(parent, index)
+
+
+def _glob(pat: str, name: str) -> bool:
+    """Linear-time '*' wildcard match for 'x of name*' (a regex built from the pattern backtracks combinatorially)."""
+    pi = ni = 0
+    star, mark = -1, 0
+    while ni < len(name):
+        if pi < len(pat) and pat[pi] != "*" and pat[pi] == name[ni]:
+            pi += 1
+            ni += 1
+        elif pi < len(pat) and pat[pi] == "*":
+            star, mark = pi, ni
+            pi += 1
+        elif star != -1:
+            pi = star + 1
+            mark += 1
+            ni = mark
+        else:
+            return False
+    while pi < len(pat) and pat[pi] == "*":
+        pi += 1
+    return pi == len(pat)
+
+
 def convert(text: str) -> dict:
     try:
-        docs = [d for d in yaml.safe_load_all(text) if d]
+        docs = [d for d in yaml.load_all(text, Loader=_NoAliasLoader) if d]
     except yaml.YAMLError as e:
         raise SigmaError(f"invalid YAML: {e}") from None
     if not docs or not isinstance(docs[0], dict):

@@ -4,7 +4,8 @@ import re
 _PRI = re.compile(r"^\s*<\d{1,3}>")
 # RFC5424: <pri>1 TIMESTAMP HOST APP PROCID MSGID [SD|-] MSG
 _RFC5424 = re.compile(r"^1 \S+ \S+ \S+ \S+ \S+ (?:-|\[.*?\]) ?")
-_KV = re.compile(r'([A-Za-z0-9_\-\.]+)=(?:"((?:[^"\\]|\\.)*)"|(\S*))')
+# keys are bounded (FortiGate keys are short) so a long run of key characters without '=' stays linear
+_KV = re.compile(r'([A-Za-z0-9_\-\.]{1,128})=(?:"((?:[^"\\]|\\.)*)"|(\S*))')
 
 
 class ParseError(ValueError):

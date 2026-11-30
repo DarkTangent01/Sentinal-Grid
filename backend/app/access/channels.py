@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..db.models import ConsolePort, ConsoleServer, NmsAccessSession, SwitchNetwork, User
+from ..products import site_allowed
 from . import vault
 from .gateway import AccessError, _dial, connect, resolve
 from .telnet import TelnetChannel, TelnetError
@@ -96,7 +97,7 @@ async def open_channel(s: AsyncSession, user: User, row: NmsAccessSession, cols:
     if proto == "console":
         cp = await s.get(ConsolePort, row.console_port_id) if row.console_port_id else None
         srv = await s.get(ConsoleServer, cp.server_id) if cp else None
-        if cp is None or srv is None or cp.switch_id != row.switch_id:
+        if cp is None or srv is None or cp.switch_id != row.switch_id or not site_allowed(user, srv.site):
             raise AccessError(404, "console port not found for this device")
         await resolve(s, user, row.switch_id, "ssh")      # the user may access this device (inventory, site scope)
         from sqlalchemy import select

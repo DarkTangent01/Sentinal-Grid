@@ -22,7 +22,7 @@ from .. import investigate_brief, mitre, response, risk, socmetrics, zeek
 from ..db.ch import ClickHouse
 from ..db.models import Alert, AlertRule, Firewall, ResponseAction, User, Watchlist
 from ..db.pg import get_session
-from ..products import alert_product
+from ..products import alert_product, products_of
 from .deps import audit, ch_dep, current_user, iso
 
 router = APIRouter(prefix="/api", tags=["siem"])
@@ -124,23 +124,24 @@ async def soc_executive(days: int = Query(7, ge=1, le=90), _: User = Depends(cur
 
 
 # ------------------------------------------------------------------ investigation brief and AI
-async def _alert(s: AsyncSession, aid: int) -> Alert:
+async def _alert(s: AsyncSession, aid: int, user: User) -> Alert:
+    """An alert the caller may open: /api/alerts is a shared prefix, so the product check is per alert (as in api/alerts.py)."""
     a = await s.get(Alert, aid)
-    if not a:
+    if not a or alert_product(a.rule_key) not in products_of(user):
         raise HTTPException(404, "not found")
     return a
 
 
 @router.get("/alerts/{aid}/brief")
-async def alert_brief(aid: int, _: User = Depends(current_user), s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
-    return await investigate_brief.build(s, ch, await _alert(s, aid))
+async def alert_brief(aid: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
+    return await investigate_brief.build(s, ch, await _alert(s, aid, user), products_of(user))
 
 
 @router.post("/ai/alerts/{aid}/explain")
 async def ai_alert_explain(aid: int, request: Request, user: User = Depends(current_user), s: AsyncSession = Depends(get_session),
                            ch: ClickHouse = Depends(ch_dep)):
     from .. import ai
-    brief = await investigate_brief.build(s, ch, await _alert(s, aid))
+    brief = await investigate_brief.build(s, ch, await _alert(s, aid, user), products_of(user))
     try:
         out = await ai.explain_alert(brief)
     except ai.AIError as e:

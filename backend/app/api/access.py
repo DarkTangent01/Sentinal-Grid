@@ -448,13 +448,27 @@ async def jobs(kind: str | None = Query(None, pattern=r"^(single|bulk)$"), limit
         stmt = stmt.where(NmsDiagJob.username == user.username)
     if kind:
         stmt = stmt.where(NmsDiagJob.kind == kind)
-    return {"items": [_job(j) for j in (await s.execute(stmt)).scalars()]}
+    rows = (await s.execute(stmt)).scalars().all()
+    ids = {i for j in rows if j.username != user.username for i in (j.device_ids or [])}
+    sites = dict((await s.execute(select(Switch.id, Switch.site).where(Switch.id.in_(ids)))).all()) if ids else {}
+    return {"items": [_job(j) for j in rows if j.username == user.username or _job_in_scope(user, j, sites)]}
+
+
+def _job_in_scope(user: User, j: NmsDiagJob, sites: dict) -> bool:
+    """Another user's job is visible only when every device it ran on is within the caller's site scope
+    (a device no longer in inventory counts as out of scope for a site-scoped account)."""
+    return all(site_allowed(user, sites[i]) if i in sites else site_allowed(user, None) for i in (j.device_ids or []))
 
 
 async def _visible_job(s: AsyncSession, user: User, jid: int) -> NmsDiagJob:
     j = await s.get(NmsDiagJob, jid)
-    if j is None or (j.username != user.username and not rbac.has(user, "nms.device.access.audit.view")):
+    if j is None:
         raise HTTPException(404, "job not found")
+    if j.username != user.username:
+        ids = list(j.device_ids or [])
+        sites = dict((await s.execute(select(Switch.id, Switch.site).where(Switch.id.in_(ids)))).all()) if ids else {}
+        if not rbac.has(user, "nms.device.access.audit.view") or not _job_in_scope(user, j, sites):
+            raise HTTPException(404, "job not found")
     return j
 
 
@@ -941,7 +955,26 @@ async def console_servers(user: User = Depends(P("nms.device.access.view")), s: 
             "items": [_cs_out(c, [p for p in ports if p.server_id == c.id], names) for c in srv if site_allowed(user, c.site)]}
 
 
-async def _validate_cs(s: AsyncSession, body: ConsoleServerIn) -> None:
+async def _cs_scoped(s: AsyncSession, user: User, cid: int) -> ConsoleServer:
+    """A console server the caller may manage: it exists and its site is within the caller's site scope."""
+    c = await s.get(ConsoleServer, cid)
+    if c is None or not site_allowed(user, c.site):
+        raise HTTPException(404, "console server not found")
+    return c
+
+
+async def _validate_cs(s: AsyncSession, body: ConsoleServerIn, user: User, existing: ConsoleServer | None = None) -> None:
+    """Site scope and vault authority for a console-server write.
+
+    The body's site must be within the caller's scope. Binding a vault credential, changing it, or moving a server that
+    holds one to another address sends that credential somewhere new, so it needs the same permission as binding a
+    vault credential to a device (nms.device.access.credential.manage)."""
+    if not site_allowed(user, body.site):
+        raise HTTPException(403, "this site is outside your site scope")
+    cred_moves = body.credential_id is not None and (
+        existing is None or body.credential_id != existing.credential_id or body.address != existing.address)
+    if cred_moves and not rbac.has(user, "nms.device.access.credential.manage"):
+        raise HTTPException(403, "binding a vault credential to a console server (or moving a server that has one) needs nms.device.access.credential.manage")
     from ..switches.poller import validate_address
     from ..db.models import SwitchNetwork
     try:
@@ -956,7 +989,7 @@ async def _validate_cs(s: AsyncSession, body: ConsoleServerIn) -> None:
 
 @router.post("/console-servers", status_code=201)
 async def create_console_server(body: ConsoleServerIn, request: Request, user: User = Depends(P("nms.device.manage")), s: AsyncSession = Depends(get_session)):
-    await _validate_cs(s, body)
+    await _validate_cs(s, body, user)
     if (await s.execute(select(ConsoleServer).where(ConsoleServer.name == body.name))).scalar_one_or_none():
         raise HTTPException(409, "a console server with this name exists")
     c = ConsoleServer(**body.model_dump(), created_by=user.username)
@@ -969,10 +1002,8 @@ async def create_console_server(body: ConsoleServerIn, request: Request, user: U
 
 @router.put("/console-servers/{cid}")
 async def update_console_server(cid: int, body: ConsoleServerIn, request: Request, user: User = Depends(P("nms.device.manage")), s: AsyncSession = Depends(get_session)):
-    c = await s.get(ConsoleServer, cid)
-    if c is None:
-        raise HTTPException(404, "console server not found")
-    await _validate_cs(s, body)
+    c = await _cs_scoped(s, user, cid)
+    await _validate_cs(s, body, user, c)
     if body.address != c.address:
         c.ssh_host_key = ""                           # a different host: its key is pinned again on first use
     for k, v in body.model_dump().items():
@@ -984,9 +1015,7 @@ async def update_console_server(cid: int, body: ConsoleServerIn, request: Reques
 
 @router.delete("/console-servers/{cid}")
 async def delete_console_server(cid: int, request: Request, user: User = Depends(P("nms.device.manage")), s: AsyncSession = Depends(get_session)):
-    c = await s.get(ConsoleServer, cid)
-    if c is None:
-        raise HTTPException(404, "console server not found")
+    c = await _cs_scoped(s, user, cid)
     await s.delete(c)
     await s.commit()
     await A.record(s, user.username, "console_server_delete", target=c.name, client_ip=client_ip(request))
@@ -995,9 +1024,7 @@ async def delete_console_server(cid: int, request: Request, user: User = Depends
 
 @router.post("/console-servers/{cid}/accept-host-key")
 async def console_accept_key(cid: int, request: Request, user: User = Depends(P("nms.device.access.credential.manage")), s: AsyncSession = Depends(get_session)):
-    c = await s.get(ConsoleServer, cid)
-    if c is None:
-        raise HTTPException(404, "console server not found")
+    c = await _cs_scoped(s, user, cid)
     c.ssh_host_key = ""
     await s.commit()
     await A.record(s, user.username, "console_host_key_reset", target=c.name, client_ip=client_ip(request))
@@ -1006,11 +1033,11 @@ async def console_accept_key(cid: int, request: Request, user: User = Depends(P(
 
 @router.post("/console-servers/{cid}/ports", status_code=201)
 async def add_console_port(cid: int, body: ConsolePortIn, request: Request, user: User = Depends(P("nms.device.manage")), s: AsyncSession = Depends(get_session)):
-    c = await s.get(ConsoleServer, cid)
-    if c is None:
-        raise HTTPException(404, "console server not found")
-    if body.switch_id is not None and await s.get(Switch, body.switch_id) is None:
-        raise HTTPException(422, "device not found")
+    c = await _cs_scoped(s, user, cid)
+    if body.switch_id is not None:
+        sw = await s.get(Switch, body.switch_id)
+        if sw is None or not site_allowed(user, sw.site):
+            raise HTTPException(422, "device not found")
     if (await s.execute(select(ConsolePort).where(ConsolePort.server_id == cid, ConsolePort.port == body.port))).scalar_one_or_none():
         raise HTTPException(409, "this port is already mapped")
     p = ConsolePort(server_id=cid, **body.model_dump())
@@ -1023,7 +1050,9 @@ async def add_console_port(cid: int, body: ConsolePortIn, request: Request, user
 @router.delete("/console-ports/{pid}")
 async def delete_console_port(pid: int, request: Request, user: User = Depends(P("nms.device.manage")), s: AsyncSession = Depends(get_session)):
     p = await s.get(ConsolePort, pid)
-    if p is None:
+    srv = await s.get(ConsoleServer, p.server_id) if p is not None else None
+    sw = await s.get(Switch, p.switch_id) if p is not None and p.switch_id else None
+    if p is None or srv is None or not site_allowed(user, srv.site) or (sw is not None and not site_allowed(user, sw.site)):
         raise HTTPException(404, "console port not found")
     await s.delete(p)
     await s.commit()

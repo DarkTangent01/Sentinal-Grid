@@ -19,7 +19,8 @@ import re
 PARSER_VERSION = "panos-csv-1.0"
 _TYPES = "TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|HIPMATCH|USERID|AUTH|DECRYPTION|TUNNEL|SCTP|IPTAG|CORRELATION|GTP"
 # "<host> <future_use>,<receive time>,<serial>,<type>,"  — the record starts at the future-use field before the date
-_START = re.compile(r"(?:^|\s)(?P<host>[^\s,]+)?\s*(?P<rec>\d+,\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2},[0-9A-Za-z]+,(?:" + _TYPES + r"),.*)$")
+# repetitions are bounded so the work per start position is constant (unbounded runs made long digit runs quadratic)
+_START = re.compile(r"(?:^|\s)(?P<host>[^\s,]{1,255})?\s{0,16}(?P<rec>\d{1,12},\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2},[0-9A-Za-z]{1,64},(?:" + _TYPES + r"),.*)$")
 # necessary condition for _START, without its per-position backtracking: rejects FortiGate lines cheaply
 _QUICK = re.compile(r"\d,\d{4}/\d\d/\d\d \d\d:\d\d:\d\d,")
 _RFC5424_HOST = re.compile(r"^<\d+>1 \S+ (\S+) ")

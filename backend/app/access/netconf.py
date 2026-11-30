@@ -106,38 +106,113 @@ def cert_fingerprint(der: bytes) -> str:
     return hashlib.sha256(der).hexdigest()
 
 
+class _Pin:
+    """Certificate pin shared by every TLS connection of one RESTCONF call."""
+    def __init__(self, expected: str):
+        self.expected = expected or ""
+        self.mismatch = False
+        self.missing = False
+
+
+def _pinned_transport(pin: _Pin, timeout: float):
+    """An httpx transport whose TLS handshakes are checked against the pin before any request byte is written.
+
+    Certificate validation is off (devices use self-signed certificates); the pin replaces it. Every connection is
+    checked, not only the first, so a reconnect between the probe and the credentialed request cannot reach a
+    different certificate. The first connection of an unpinned device sets the value the later ones must match."""
+    import ssl
+
+    import httpcore
+    import httpx
+
+    class Stream(httpcore.AsyncNetworkStream):
+        def __init__(self, inner):
+            self._s = inner
+
+        async def read(self, max_bytes, timeout=None):
+            return await self._s.read(max_bytes, timeout)
+
+        async def write(self, buffer, timeout=None):
+            await self._s.write(buffer, timeout)
+
+        async def aclose(self):
+            await self._s.aclose()
+
+        def get_extra_info(self, info):
+            return self._s.get_extra_info(info)
+
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            tls = await self._s.start_tls(ssl_context, server_hostname, timeout)
+            obj = tls.get_extra_info("ssl_object")
+            der = obj.getpeercert(binary_form=True) if obj is not None else None
+            fp = cert_fingerprint(der) if der else ""
+            if not fp:
+                pin.missing = True
+            elif pin.expected and fp != pin.expected:
+                pin.mismatch = True
+            if pin.missing or pin.mismatch:
+                await tls.aclose()
+                raise httpcore.ConnectError("certificate pin check failed")
+            pin.expected = pin.expected or fp
+            return Stream(tls)
+
+    class Backend(httpcore.AsyncNetworkBackend):
+        def __init__(self):
+            self._b = httpcore.AnyIOBackend()
+
+        async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+            return Stream(await self._b.connect_tcp(host, port, timeout, local_address, socket_options))
+
+        async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+            raise httpcore.ConnectError("unix sockets are not used")
+
+        async def sleep(self, seconds):
+            await self._b.sleep(seconds)
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    t = httpx.AsyncHTTPTransport(verify=False)
+    t._pool = httpcore.AsyncConnectionPool(ssl_context=ctx, max_connections=1, max_keepalive_connections=1, network_backend=Backend())
+    return t
+
+
 async def restconf(t: Target, cred_values: dict, username: str, op: str, *, pinned: str, timeout: float = 30, transport=None) -> tuple[dict, str]:
-    """GET one fixed RESTCONF path. Returns (result, server certificate SHA-256). The certificate is checked on an
-    unauthenticated request first; a different certificate than the pinned one refuses before credentials are sent."""
+    """GET one fixed RESTCONF path. Returns (result, server certificate SHA-256).
+
+    Every TLS connection of the call is checked against the pinned certificate (or, for an unpinned device, against the
+    certificate of the first connection) during the handshake, before credentials are written; a missing or different
+    certificate refuses. `transport` replaces the network in tests (no TLS there, so no pin)."""
     import httpx
     o = RESTCONF_OPS[op]
     host = f"[{t.host}]" if ":" in t.host else t.host
     base = f"https://{host}:{t.port}"
     t0 = time.perf_counter()
+    pin = _Pin(pinned)
 
-    def peer_fp(resp) -> str:
-        ns = resp.extensions.get("network_stream")
-        sslobj = ns.get_extra_info("ssl_object") if ns is not None else None
-        der = sslobj.getpeercert(binary_form=True) if sslobj is not None else None
-        return cert_fingerprint(der) if der else ""
-    async with httpx.AsyncClient(verify=False, timeout=timeout, transport=transport, follow_redirects=False,
+    def refused() -> AccessError:
+        if pin.missing:
+            return AccessError(409, "the device did not present an HTTPS certificate that could be checked", "host_key_changed")
+        return AccessError(409, "the device's HTTPS certificate changed since it was pinned; an administrator must accept the new one", "host_key_changed")
+    tr = transport if transport is not None else _pinned_transport(pin, timeout)
+    async with httpx.AsyncClient(verify=False, timeout=timeout, transport=tr, follow_redirects=False,
                                  limits=httpx.Limits(max_connections=1, max_keepalive_connections=1)) as c:
         try:
-            probe = await c.get(f"{base}/.well-known/host-meta", headers={"Accept": "application/xrd+xml"})
+            await c.get(f"{base}/.well-known/host-meta", headers={"Accept": "application/xrd+xml"})
         except httpx.HTTPError as e:
+            if pin.mismatch or pin.missing:
+                raise refused()
             raise AccessError(502, f"RESTCONF connection failed: {type(e).__name__}", "connect_failed")
-        fp = peer_fp(probe)
-        if pinned and fp and fp != pinned:
-            raise AccessError(409, "the device's HTTPS certificate changed since it was pinned; an administrator must accept the new one", "host_key_changed")
         try:
             r = await c.get(f"{base}{o['path']}", auth=(username, cred_values.get("password", "")), headers={"Accept": "application/yang-data+json"})
         except httpx.HTTPError as e:
+            if pin.mismatch or pin.missing:
+                raise refused()
             raise AccessError(502, f"RESTCONF request failed: {type(e).__name__}", "connect_failed")
-        fp2 = peer_fp(r) or fp
         body = r.text[: 8 << 20]
         status = "ok" if r.status_code == 200 else ("unsupported" if r.status_code in (400, 404) else "auth_failed" if r.status_code in (401, 403) else "error")
         return ({"operation": op, "path": o["path"], "status": status, "http_status": r.status_code, "output": mask_xml(body) if "<" in body[:1] else _mask_json(body),
-                 "ms": round((time.perf_counter() - t0) * 1000)}, fp2)
+                 "ms": round((time.perf_counter() - t0) * 1000)}, pin.expected)
 
 
 _JSON_SECRET = re.compile(r'("[\w:-]*(?:password|secret|community|pre-shared-key|psk|auth-key|key-string|passphrase)[\w-]*"\s*:\s*)"[^"]*"', re.I)

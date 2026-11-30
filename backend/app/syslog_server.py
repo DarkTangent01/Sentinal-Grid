@@ -157,7 +157,12 @@ class InlineSink:
             if peer is None:
                 self.sink.counters["parse_errors"] += 1
                 return
-        self.sink.add_line(text, source="syslog", peer_ip=peer)
+        try:
+            self.sink.add_line(text, source="syslog", peer_ip=peer)
+        except Exception:
+            # one malformed message must never end the shared parser (and lose other devices' buffered events)
+            self.sink.counters["parse_errors"] += 1
+            log.debug("unparseable syslog frame from %s dropped", peer, exc_info=True)
 
     async def pressure(self) -> None:
         if self.sink.should_flush():

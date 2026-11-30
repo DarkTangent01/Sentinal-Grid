@@ -87,18 +87,34 @@ async def playbooks(_: User = Depends(P("nms.device.access.view")), s: AsyncSess
             "items": [_pb(p) for p in (await s.execute(select(NmsPlaybook).order_by(NmsPlaybook.name))).scalars()]}
 
 
+async def _device_sites(s: AsyncSession, runs_: list) -> dict:
+    ids = {i for r in runs_ for i in (r.device_ids or [])}
+    return dict((await s.execute(select(Switch.id, Switch.site).where(Switch.id.in_(ids)))).all()) if ids else {}
+
+
+def _run_in_scope(user: User, r: NmsPlaybookRun, sites: dict) -> bool:
+    """Every device of the run is within the caller's site scope (a device no longer in inventory only for unscoped accounts)."""
+    return all(site_allowed(user, sites[i]) if i in sites else site_allowed(user, None) for i in (r.device_ids or []))
+
+
+async def _scoped_run(s: AsyncSession, user: User, rid: int) -> NmsPlaybookRun:
+    r = await s.get(NmsPlaybookRun, rid)
+    if r is None or not _run_in_scope(user, r, await _device_sites(s, [r])):
+        raise HTTPException(404, "run not found")
+    return r
+
+
 @router.get("/runs")
-async def runs(_: User = Depends(P("nms.device.access.view")), s: AsyncSession = Depends(get_session)):
+async def runs(user: User = Depends(P("nms.device.access.view")), s: AsyncSession = Depends(get_session)):
     names = dict((await s.execute(select(NmsPlaybook.id, NmsPlaybook.name))).all())
     rows = (await s.execute(select(NmsPlaybookRun).order_by(NmsPlaybookRun.id.desc()).limit(200))).scalars().all()
-    return {"items": [_run(r, names.get(r.playbook_id, "")) for r in rows]}
+    sites = await _device_sites(s, rows)
+    return {"items": [_run(r, names.get(r.playbook_id, "")) for r in rows if _run_in_scope(user, r, sites)]}
 
 
 @router.get("/runs/{rid}")
 async def run_detail(rid: int, user: User = Depends(P("nms.device.access.view")), s: AsyncSession = Depends(get_session)):
-    r = await s.get(NmsPlaybookRun, rid)
-    if r is None:
-        raise HTTPException(404, "run not found")
+    r = await _scoped_run(s, user, rid)
     if r.requested_by != user.username and not (rbac.has(user, "nms.device.access.audit.view") or rbac.has(user, "nms.configuration.approve")):
         raise HTTPException(404, "run not found")
     pb = await s.get(NmsPlaybook, r.playbook_id)
@@ -205,9 +221,7 @@ async def decide_run(rid: int, action: str, body: DecisionIn, request: Request, 
                      s: AsyncSession = Depends(get_session)):
     if action not in ("approve", "reject", "cancel"):
         raise HTTPException(404, "unknown action")
-    r = await s.get(NmsPlaybookRun, rid)
-    if r is None:
-        raise HTTPException(404, "run not found")
+    r = await _scoped_run(s, user, rid)
     if action == "cancel":
         if r.requested_by != user.username and not rbac.has(user, "nms.device.access.session.terminate"):
             raise HTTPException(403, "only the requester or a session administrator can cancel")
