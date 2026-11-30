@@ -73,7 +73,7 @@ services:
 
   clickhouse:
     # 24.8 LTS is past end of support: last patch release, pinned by digest. 25.8 LTS: security/DOCKER_SECURITY_AUDIT.md DS2-1
-    image: clickhouse/clickhouse-server:24.8.14.39@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
+    image: clickhouse/clickhouse-server:26.11.4.11@sha256:630693b4a8bce41954fe497ed371918aefe99434139d2da5786276459722fbb6
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
