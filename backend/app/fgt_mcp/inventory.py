@@ -26,6 +26,8 @@ import yaml
 from ..fortigate.client import ClientConfig, FortiGateClient
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# upper-case environment variable names only: a pasted API token (mixed case) fails this and is never echoed back
+ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 DEFAULT_PATH = "fortigate-inventory.yaml"
 
 
@@ -77,6 +79,9 @@ def parse_inventory(data: object) -> dict[str, FirewallEntry]:
             raise InventoryError(f"firewall '{name}': host is required")
         if not token_env:
             raise InventoryError(f"firewall '{name}': token_env is required")
+        if not ENV_NAME_RE.match(token_env):
+            raise InventoryError(f"firewall '{name}': token_env must be the NAME of an environment variable "
+                                 "(upper case, e.g. FGT_TOKEN_DC_FW1), not the token itself; value not shown")
         verify = cfg.get("verify_tls", True)
         if not isinstance(verify, bool):
             raise InventoryError(f"firewall '{name}': verify_tls must be true or false")

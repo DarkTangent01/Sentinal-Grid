@@ -140,6 +140,13 @@ def test_inventory_parsing():
             parse_inventory(bad)
 
 
+def test_token_pasted_into_token_env_is_rejected_without_echo():
+    token = "nZ8kTq4rLp2wXy7vBc3mJh6sDf9gKa"
+    with pytest.raises(InventoryError) as e:
+        parse_inventory({"firewalls": {"dc": {"host": "10.0.0.1", "token_env": token}}})
+    assert token not in str(e.value) and "NAME of an environment variable" in str(e.value)
+
+
 def test_public_view_hides_token(monkeypatch):
     monkeypatch.setenv("FGT_TOKEN_DC", "super-secret-token")
     fw = parse_inventory({"firewalls": {"dc": {"host": "10.0.0.1", "token_env": "FGT_TOKEN_DC"}}})["dc"]
