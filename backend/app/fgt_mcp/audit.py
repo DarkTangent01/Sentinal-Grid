@@ -122,6 +122,65 @@ def audit_policies(policies: list[dict], counters: dict[int, dict] | None = None
     return findings
 
 
+# ----- traffic logs -----------------------------------------------------------------------------------------------
+PROTO_NAMES = {1: "icmp", 6: "tcp", 17: "udp", 47: "gre", 50: "esp", 58: "icmp6", 132: "sctp"}
+SAMPLE_FIELDS = ("date", "time", "srcip", "dstip", "dstport", "proto", "service", "app", "hostname", "action",
+                 "sentbyte", "rcvdbyte", "policyid")
+
+
+def _seen(r: dict) -> str | None:
+    if r.get("date") and r.get("time"):
+        return f"{r['date']} {r['time']}"
+    return str(r["eventtime"]) if r.get("eventtime") is not None else None
+
+
+def summarize_traffic(records: list[dict], top: int = 50) -> dict:
+    """Group traffic log records by destination (ip, hostname/SNI, port, protocol, service, app, action) with
+    session and byte counts, so the destinations a policy really carries can be turned into narrow objects."""
+    groups: dict[tuple, dict] = {}
+    sources: set[str] = set()
+    for r in records:
+        if not isinstance(r, dict):
+            continue
+        proto = _int(r.get("proto"))
+        key = (r.get("dstip"), r.get("hostname") or None, _int(r.get("dstport")),
+               PROTO_NAMES.get(proto, str(proto) if proto is not None else None), r.get("service"), r.get("app"),
+               r.get("action"))
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {"dstip": key[0], "hostname": key[1], "dstport": key[2], "proto": key[3],
+                               "service": key[4], "app": key[5], "action": key[6], "sessions": 0, "sentbyte": 0,
+                               "rcvdbyte": 0, "sources": set(), "first_seen": None, "last_seen": None}
+        g["sessions"] += 1
+        g["sentbyte"] += _int(r.get("sentbyte")) or 0
+        g["rcvdbyte"] += _int(r.get("rcvdbyte")) or 0
+        if r.get("srcip"):
+            g["sources"].add(r["srcip"])
+            sources.add(r["srcip"])
+        seen = _seen(r)
+        if seen:
+            g["first_seen"] = min(filter(None, (g["first_seen"], seen)))
+            g["last_seen"] = max(filter(None, (g["last_seen"], seen)))
+    rows = sorted(groups.values(), key=lambda g: (-g["sessions"], -(g["sentbyte"] + g["rcvdbyte"])))
+    for g in rows:
+        g["distinct_sources"] = len(g.pop("sources"))
+    ports = sorted({(g["proto"], g["dstport"]) for g in rows if g["dstport"] is not None},
+                   key=lambda x: (str(x[0]), x[1]))
+    return {
+        "records": sum(g["sessions"] for g in rows),
+        "distinct_destinations": len(rows),
+        "distinct_sources": len(sources),
+        "destination_ports": [f"{p}/{n}" for p, n in ports],
+        "hostnames": sorted({g["hostname"] for g in rows if g["hostname"]}),
+        "top_destinations": rows[:max(1, top)],
+    }
+
+
+def log_sample(records: list[dict], n: int = 20) -> list[dict]:
+    return [{k: r.get(k) for k in SAMPLE_FIELDS if r.get(k) is not None} for r in records[:max(0, n)]
+            if isinstance(r, dict)]
+
+
 # ----- system configuration ---------------------------------------------------------------------------------------
 def _check(out: list, check: str, severity: str, ok: bool | None, detail: str, fix: str) -> None:
     out.append({"check": check, "severity": severity,

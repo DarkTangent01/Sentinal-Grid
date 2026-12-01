@@ -15,6 +15,7 @@ sends HTTP GET requests, so the server **cannot change a firewall**.
 | `audit_policies` | Policy risk findings with a severity and a fix for each (see below) |
 | `find_shadowed_rules` | Policies that are fully shadowed, redundant or overlapping, with evidence and steps to verify |
 | `audit_system_config` | Hardening checks, each marked pass, fail or unknown |
+| `get_traffic_logs` | Traffic logs for a policy (or port), summarized by destination IP, hostname/SNI, port, protocol, app and action, with session/byte counts, distinct sources and a few raw samples |
 | `audit_report` | All of the above for one firewall, with severity totals |
 
 **Policy checks:**
@@ -37,6 +38,13 @@ findings as prompts to ask the rule's owner, not as proof the rule is unused.
 
 When a setting is missing on the device, or the token can't read it, the check is reported as `unknown`, never
 `pass`.
+
+**Traffic logs:** `get_traffic_logs` reads what the FortiGate exposes through its log API, so pick the `device` where
+it keeps logs: `disk`, `memory` (a small recent buffer), `fortianalyzer` or `forticloud`. A `disk` 404 means the unit
+doesn't log to disk. Through the FortiGate, FortiAnalyzer queries cover a limited recent window; query FortiAnalyzer
+directly for longer history. Hostnames (SNI) appear only when the policy has a web filter or SSL inspection profile;
+otherwise destinations are IPs. Use it before narrowing a broad policy: the destinations and ports it reports become
+the address and service objects that replace `all`/`ALL`.
 
 ## Setup
 

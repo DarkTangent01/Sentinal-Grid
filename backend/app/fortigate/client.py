@@ -212,22 +212,26 @@ class FortiGateClient:
 
     # ----- log API (best effort; not a continuous stream) ----------------
     async def log_page(self, device: str, log_type: str, subtype: str | None, start: int, rows: int,
-                       session_id: int | None = None) -> dict:
+                       session_id: int | None = None, filters: list[str] | None = None) -> dict:
+        """`filters` are FortiOS log API filter expressions, e.g. ["policyid==47"]; each is sent as its own
+        `filter` query parameter (FortiOS ANDs them)."""
         path = f"/api/v2/log/{device}/{log_type}" + (f"/{subtype}" if subtype else "")
         params: dict[str, Any] = {"start": start, "rows": rows}
         if session_id is not None:
             params["session_id"] = session_id
+        if filters:
+            params["filter"] = list(filters)
         return await self.get(path, params)
 
     async def iter_logs(self, device: str, log_type: str, subtype: str | None, *, rows: int = 500,
-                        max_pages: int = 20, not_ready_retries: int = 5):
+                        max_pages: int = 20, not_ready_retries: int = 5, filters: list[str] | None = None):
         """Yields pages of log records (newest first). Handles FortiOS search sessions that report
         ready=false / completed<100 by re-polling with the returned session_id."""
         start, session_id = 0, None
         for _ in range(max_pages):
             body, tries = None, 0
             while True:
-                body = await self.log_page(device, log_type, subtype, start, rows, session_id)
+                body = await self.log_page(device, log_type, subtype, start, rows, session_id, filters)
                 session_id = body.get("session_id", session_id)
                 ready = body.get("ready", True)
                 if ready is not False or body.get("results"):

@@ -134,8 +134,51 @@ async def test_errors_become_tool_errors(fgt, monkeypatch):
         await server.mcp.call_tool("check_connection", {"firewall": "lab"})
 
 
+TRAFFIC = [
+    {"date": "2026-12-01", "time": "10:00:01", "policyid": 47, "srcip": "10.5.0.11", "dstip": "52.1.1.1",
+     "dstport": 443, "proto": 6, "service": "HTTPS", "app": "SSL", "hostname": "api.vendor.example",
+     "action": "accept", "sentbyte": 1000, "rcvdbyte": 4000},
+    {"date": "2026-12-01", "time": "10:05:00", "policyid": 47, "srcip": "10.5.0.12", "dstip": "52.1.1.1",
+     "dstport": 443, "proto": 6, "service": "HTTPS", "app": "SSL", "hostname": "api.vendor.example",
+     "action": "accept", "sentbyte": 500, "rcvdbyte": 700},
+    {"date": "2026-12-01", "time": "09:59:00", "policyid": 47, "srcip": "10.5.0.11", "dstip": "8.8.8.8",
+     "dstport": 53, "proto": 17, "service": "DNS", "action": "accept", "sentbyte": 60, "rcvdbyte": 120},
+    {"date": "2026-12-01", "time": "09:58:00", "policyid": 3, "srcip": "10.9.9.9", "dstip": "1.1.1.1",
+     "dstport": 443, "proto": 6, "service": "HTTPS", "action": "accept"},  # other policy: must be dropped
+]
+
+
+async def test_get_traffic_logs_summarizes_one_policy(fgt):
+    route = fgt.get(f"{BASE}/api/v2/log/disk/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "results": TRAFFIC, "session_id": 7}))
+    out = await server.get_traffic_logs("lab", policyid=47, samples=2)
+    params = route.calls[0].request.url.params
+    assert params.get_list("filter") == ["policyid==47"] and params["vdom"] == "root"
+    assert out["records"] == 3 and out["distinct_sources"] == 2 and out["truncated"] is False
+    assert out["hostnames"] == ["api.vendor.example"]
+    assert out["destination_ports"] == ["tcp/443", "udp/53"]
+    top = out["top_destinations"][0]
+    assert (top["dstip"], top["dstport"], top["sessions"], top["sentbyte"], top["distinct_sources"]) == \
+        ("52.1.1.1", 443, 2, 1500, 2)
+    assert (top["first_seen"], top["last_seen"]) == ("2026-12-01 10:00:01", "2026-12-01 10:05:00")
+    assert len(out["samples"]) == 2 and all(s["policyid"] == 47 for s in out["samples"])
+
+
+async def test_get_traffic_logs_errors(fgt):
+    fgt.get(f"{BASE}/api/v2/log/disk/traffic/forward").mock(return_value=httpx.Response(404))
+    with pytest.raises(Exception, match="device=fortianalyzer"):
+        await server.mcp.call_tool("get_traffic_logs", {"firewall": "lab", "policyid": 47})
+    with pytest.raises(Exception, match="device must be one of"):
+        await server.mcp.call_tool("get_traffic_logs", {"firewall": "lab", "device": "../../cmdb"})
+    fgt.get(f"{BASE}/api/v2/log/memory/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "results": []}))
+    out = await server.get_traffic_logs("lab", policyid=47, device="memory")
+    assert out["records"] == 0 and "logtraffic" in out["note"]
+
+
 async def test_all_tools_are_read_only():
     tools = await server.mcp.list_tools()
     assert {t.name for t in tools} == {"list_firewalls", "check_connection", "get_policies", "audit_policies",
-                                       "find_shadowed_rules", "audit_system_config", "audit_report"}
+                                       "find_shadowed_rules", "audit_system_config", "get_traffic_logs",
+                                       "audit_report"}
     assert all(t.annotations.readOnlyHint and not t.annotations.destructiveHint for t in tools)

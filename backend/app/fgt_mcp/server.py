@@ -200,6 +200,61 @@ async def audit_system_config(firewall: str, failed_only: bool = False) -> dict:
     return {"checks": checks, "failed": len(failed), "summary_failed": audit.summarize(failed)}
 
 
+LOG_DEVICES = ("disk", "memory", "fortianalyzer", "forticloud")
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_traffic_logs(firewall: str, policyid: int | None = None, vdom: str | None = None, device: str = "disk",
+                           subtype: str = "forward", dstport: int | None = None, max_records: int = 2000,
+                           top: int = 50, samples: int = 10) -> dict:
+    """Read traffic logs stored on the FortiGate (newest first) and summarize them by destination: IP, hostname/SNI,
+    port, protocol, service, application and action, with session and byte counts and distinct source counts.
+    Use it to see what a policy actually carries before narrowing it (e.g. policyid=47).
+    device: where the FortiGate keeps logs (disk|memory|fortianalyzer|forticloud). subtype: forward|local.
+    max_records caps how many log lines are read (max 10000); samples returns that many raw lines (max 50)."""
+    if device not in LOG_DEVICES:
+        raise ToolError(f"device must be one of {', '.join(LOG_DEVICES)}")
+    if subtype not in ("forward", "local"):
+        raise ToolError("subtype must be forward or local")
+    filters = []
+    if policyid is not None:
+        if policyid < 0:
+            raise ToolError("policyid must be a non-negative integer")
+        filters.append(f"policyid=={int(policyid)}")
+    if dstport is not None:
+        if not 0 < dstport < 65536:
+            raise ToolError("dstport must be 1-65535")
+        filters.append(f"dstport=={int(dstport)}")
+    max_records = max(1, min(max_records, 10_000))
+    rows = min(500, max_records)
+    records: list[dict] = []
+    async with _client(firewall, vdom) as c:
+        try:
+            async for page in c.iter_logs(device, "traffic", subtype, rows=rows, max_pages=-(-max_records // rows),
+                                          filters=filters):
+                records.extend(r for r in page if isinstance(r, dict))
+                if len(records) >= max_records:
+                    break
+        except FortiGateNotSupported as e:
+            raise ToolError(f"{firewall}: no '{device}' traffic logs via the API ({e}). If logs go to FortiAnalyzer "
+                            "or FortiCloud, try device=fortianalyzer or device=forticloud.") from e
+    truncated = len(records) >= max_records
+    records = records[:max_records]
+    # re-apply the filters locally: if a FortiOS build ignores a filter, results must still not mix policies or ports
+    if policyid is not None:
+        records = [r for r in records if audit._int(r.get("policyid")) == policyid]
+    if dstport is not None:
+        records = [r for r in records if audit._int(r.get("dstport")) == dstport]
+    out = audit.summarize_traffic(records, top=top)
+    out.update({"firewall": firewall, "device": device, "subtype": subtype, "filters": filters,
+                "truncated": truncated,
+                "samples": audit.log_sample(records, max(0, min(samples, 50)))})
+    if not records:
+        out["note"] = ("No matching log lines. Check that the policy logs traffic (logtraffic all), that logs are kept "
+                       f"on '{device}', and that the API admin's profile can read logs.")
+    return out
+
+
 @mcp.tool(annotations=READ_ONLY)
 async def audit_report(firewall: str, vdom: str | None = None, min_severity: str = "medium") -> dict:
     """Full audit of one firewall: policy risks, shadowed/redundant rules and system hardening, with severity totals.
