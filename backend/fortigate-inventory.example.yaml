@@ -1,0 +1,14 @@
+# Inventory for the FortiGate audit MCP server (app/fgt_mcp). Copy to fortigate-inventory.yaml (or point
+# FGT_MCP_INVENTORY at it). Tokens are never stored here: token_env names the environment variable that holds the
+# REST API token of a read-only API administrator.
+firewalls:
+  dc-fw1:
+    host: 10.0.0.1
+    port: 443
+    vdom: root
+    token_env: FGT_TOKEN_DC_FW1
+    verify_tls: true
+    # ca_bundle: /etc/ssl/certs/fortigate-ca.pem
+  branch-fw1:
+    host: fw-branch1.example.internal
+    token_env: FGT_TOKEN_BRANCH_FW1

@@ -1,0 +1,6 @@
+# FortiGate audit MCP server (app/fgt_mcp). Install in its own virtualenv: mcp needs a newer pydantic/starlette
+# than the API pins in requirements.txt. See docs/fortigate-mcp.md.
+mcp==1.30.0
+httpx==0.28.1
+pydantic-settings==2.7.1
+pyyaml==6.0.2

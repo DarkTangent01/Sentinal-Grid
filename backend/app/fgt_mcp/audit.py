@@ -1,0 +1,209 @@
+"""Pure audit checks over FortiOS REST API data (no I/O, so they are unit-testable).
+
+Policy checks take policies normalized by `app.policy.model.normalize_policy` plus optional hit counters from
+/api/v2/monitor/firewall/policy. System checks take raw cmdb results. Field names follow FortiOS 7.x; a field that is
+missing on the device yields an "unknown" check rather than a pass or a fail.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+
+ANY_ADDR = {"all", "all6"}
+# FortiOS predefined services that carry cleartext credentials or remote administration
+RISKY_SERVICES = {"TELNET", "FTP", "TFTP", "SNMP", "SAMBA", "SMB", "RDP", "VNC", "MS-SQL", "MYSQL", "NFS", "RLOGIN"}
+WEAK_TLS = {"tlsv1-0", "tlsv1-1", "sslv3"}
+OPEN_TRUSTHOST = {"", "0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0"}
+
+
+def _int(v) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_counters(results: Any) -> dict[int, dict]:
+    """policyid -> {hit_count, last_used (epoch s), bytes}. Missing values stay None, never 0."""
+    out: dict[int, dict] = {}
+    for r in results if isinstance(results, list) else []:
+        if not isinstance(r, dict) or _int(r.get("policyid")) is None:
+            continue
+        out[_int(r["policyid"])] = {"hit_count": _int(r.get("hit_count")), "last_used": _int(r.get("last_used")),
+                                    "bytes": _int(r.get("bytes"))}
+    return out
+
+
+def at_least(findings: list[dict], min_severity: str) -> list[dict]:
+    if min_severity not in SEV_RANK:
+        raise ValueError(f"min_severity must be one of {', '.join(SEVERITIES)}")
+    limit = SEV_RANK[min_severity]
+    return [f for f in findings if SEV_RANK[f["severity"]] <= limit]
+
+
+def summarize(findings: list[dict]) -> dict[str, int]:
+    out = {s: 0 for s in SEVERITIES}
+    for f in findings:
+        out[f["severity"]] += 1
+    return out
+
+
+# ----- firewall policies ------------------------------------------------------------------------------------------
+def audit_policies(policies: list[dict], counters: dict[int, dict] | None = None, *, unused_days: int = 90,
+                   now: float | None = None) -> list[dict]:
+    """Risk findings for each policy. `counters` is None when the device does not expose hit counters, in which case
+    usage checks are skipped (absence of data is never reported as 'unused')."""
+    now = time.time() if now is None else now
+    findings: list[dict] = []
+    for p in sorted(policies, key=lambda x: x["seq"]):
+        pid, accept = p["policyid"], p["action"] == "accept"
+        enabled = p["status"] == "enable"
+
+        def add(severity: str, check: str, detail: str, fix: str) -> None:
+            findings.append({"policyid": pid, "name": p["name"], "seq": p["seq"], "severity": severity,
+                             "check": check, "detail": detail, "remediation": fix})
+
+        if not enabled:
+            add("low", "DISABLED", "Policy is disabled.", "Delete it if it is no longer needed, or document why it is kept.")
+            continue
+        if accept:
+            src_any = bool(ANY_ADDR & set(p["srcaddr"])) and not p["negate"]["src"] and not p["identity"]
+            dst_any = bool(ANY_ADDR & set(p["dstaddr"])) and not p["negate"]["dst"] and not p["isdb"]
+            svc_any = "ALL" in p["service"] and not p["negate"]["service"]
+            if src_any and dst_any and svc_any:
+                add("critical", "ANY_ANY_ANY", "Accepts any source to any destination on any service.",
+                    "Restrict source, destination and service to what the business flow needs.")
+            else:
+                if src_any and dst_any:
+                    add("high", "ANY_SOURCE_ANY_DESTINATION", "Accepts any source to any destination.",
+                        "Restrict source and destination address objects.")
+                elif src_any:
+                    add("medium", "ANY_SOURCE", "Accepts traffic from any source address.",
+                        "Restrict the source to known networks, or add user/group identity.")
+                elif dst_any:
+                    add("medium", "ANY_DESTINATION", "Accepts traffic to any destination address.",
+                        "Restrict the destination, or use Internet Service (ISDB) objects for internet access.")
+                if svc_any:
+                    add("high", "ANY_SERVICE", "Accepts all services/ports.", "Replace ALL with the specific services needed.")
+            risky = sorted(set(p["service"]) & RISKY_SERVICES)
+            if risky:
+                add("high", "RISKY_SERVICE", f"Allows cleartext or remote-admin services: {', '.join(risky)}.",
+                    "Remove them or replace with encrypted equivalents (SSH, SFTP, SNMPv3, RDP via a jump host).")
+            if "any" in p["srcintf"] or "any" in p["dstintf"]:
+                add("medium", "ANY_INTERFACE", "Uses the 'any' interface, which matches traffic from or to every zone.",
+                    "Bind the policy to specific interfaces or zones.")
+            if p["logtraffic"] == "disable":
+                add("medium", "NO_LOGGING", "Accept policy does not log traffic.",
+                    "Set logtraffic to 'all' (or 'utm' at minimum) so allowed sessions are auditable.")
+            if p["utm_status"] != "enable" or not p["profiles"]:
+                add("medium", "NO_SECURITY_PROFILES", "No security profiles (AV, IPS, web filter, app control) applied.",
+                    "Apply security profiles appropriate to the traffic, especially for internet-bound or inbound flows.")
+            elif "ssl-ssh-profile" not in p["profiles"]:
+                add("low", "NO_SSL_INSPECTION_PROFILE", "Security profiles are set but no SSL/SSH inspection profile.",
+                    "Set an SSL/SSH inspection profile (certificate-inspection at minimum).")
+        if not p["name"]:
+            add("info", "UNNAMED", "Policy has no name.", "Give the policy a descriptive name.")
+        if not p["comments"]:
+            add("info", "NO_COMMENT", "Policy has no comment documenting its purpose or owner.",
+                "Add a comment with the business owner, ticket and review date.")
+        c = (counters or {}).get(pid) if counters is not None else None
+        if counters is not None and c is not None:
+            hits, last = c.get("hit_count"), c.get("last_used")
+            if hits == 0:
+                add("low", "NEVER_HIT", "Policy has zero hits since its counters were last reset (reboot or manual reset).",
+                    "Confirm with the owner and monitor longer before removing it.")
+            elif last and last > 0 and now - last > unused_days * 86400:
+                days = int((now - last) // 86400)
+                add("low", "STALE", f"Last matched {days} days ago (threshold {unused_days}).",
+                    "Confirm with the owner whether the flow is still needed.")
+    return findings
+
+
+# ----- system configuration ---------------------------------------------------------------------------------------
+def _check(out: list, check: str, severity: str, ok: bool | None, detail: str, fix: str) -> None:
+    out.append({"check": check, "severity": severity,
+                "status": "unknown" if ok is None else ("pass" if ok else "fail"), "detail": detail, "remediation": fix})
+
+
+def _trusthosts(entry: dict) -> list[str]:
+    hosts = [str(entry.get(f"trusthost{i}") or "").strip() for i in range(1, 11)]
+    hosts += [str(entry.get(f"ip6-trusthost{i}") or "").strip() for i in range(1, 11)]
+    for t in entry.get("trusthost") or []:  # api-user format: [{"ipv4-trusthost": "...", ...}]
+        if isinstance(t, dict):
+            hosts += [str(t.get("ipv4-trusthost") or "").strip(), str(t.get("ipv6-trusthost") or "").strip()]
+    return [h for h in hosts if h not in OPEN_TRUSTHOST]
+
+
+def audit_system(glob: dict, admins: list[dict], password_policy: dict | None, interfaces: list[dict] | None = None,
+                 api_users: list[dict] | None = None) -> list[dict]:
+    out: list[dict] = []
+    g = glob or {}
+
+    sc = g.get("strong-crypto")
+    _check(out, "STRONG_CRYPTO", "high", None if sc is None else sc == "enable", f"strong-crypto={sc}",
+           "config system global / set strong-crypto enable")
+    tls = g.get("admin-https-ssl-versions")
+    weak = sorted(set(str(tls).split()) & WEAK_TLS) if tls is not None else []
+    _check(out, "ADMIN_TLS_VERSIONS", "high", None if tls is None else not weak, f"admin-https-ssl-versions={tls}",
+           "set admin-https-ssl-versions tlsv1-2 tlsv1-3")
+    to = _int(g.get("admintimeout"))
+    _check(out, "ADMIN_IDLE_TIMEOUT", "medium", None if to is None else to <= 15, f"admintimeout={to} minutes",
+           "set admintimeout 15 (or less)")
+    lt = _int(g.get("admin-lockout-threshold"))
+    _check(out, "ADMIN_LOCKOUT", "medium", None if lt is None else 0 < lt <= 5, f"admin-lockout-threshold={lt}",
+           "set admin-lockout-threshold 3 and admin-lockout-duration 900")
+    redir = g.get("admin-https-redirect")
+    _check(out, "ADMIN_HTTPS_REDIRECT", "low", None if redir is None else redir == "enable",
+           f"admin-https-redirect={redir}", "set admin-https-redirect enable")
+    telnet = g.get("admin-telnet")
+    if telnet is not None:
+        _check(out, "ADMIN_TELNET_DISABLED", "high", telnet == "disable", f"admin-telnet={telnet}", "set admin-telnet disable")
+    banner = g.get("pre-login-banner")
+    _check(out, "PRE_LOGIN_BANNER", "low", None if banner is None else banner == "enable", f"pre-login-banner={banner}",
+           "set pre-login-banner enable (legal notice)")
+
+    pp = password_policy or {}
+    if pp:
+        ml = _int(pp.get("minimum-length"))
+        ok = pp.get("status") == "enable" and ml is not None and ml >= 12
+        _check(out, "PASSWORD_POLICY", "medium", ok, f"status={pp.get('status')}, minimum-length={ml}",
+               "config system password-policy / set status enable / set minimum-length 12")
+    else:
+        _check(out, "PASSWORD_POLICY", "medium", None, "password policy not readable", "Grant read access or check manually.")
+
+    names = [a.get("name") for a in admins or []]
+    _check(out, "DEFAULT_ADMIN_RENAMED", "medium", "admin" not in names,
+           "a local administrator named 'admin' exists" if "admin" in names else "no account named 'admin'",
+           "Create a named super_admin account and delete or rename 'admin'.")
+    for a in admins or []:
+        n = a.get("name")
+        _check(out, "ADMIN_TRUSTED_HOSTS", "high", bool(_trusthosts(a)), f"admin '{n}': "
+               + ("trusted hosts restricted" if _trusthosts(a) else "can log in from any address"),
+               f"config system admin / edit {n} / set trusthost1 <mgmt-subnet>")
+        tf = a.get("two-factor")
+        remote = a.get("remote-auth") == "enable"
+        _check(out, "ADMIN_MFA", "high", None if tf is None else (tf != "disable" or remote),
+               f"admin '{n}': two-factor={tf}" + (" (remote auth, MFA may be enforced upstream)" if remote else ""),
+               f"config system admin / edit {n} / set two-factor fortitoken|email")
+    for u in api_users or []:
+        n = u.get("name")
+        _check(out, "API_USER_TRUSTED_HOSTS", "high", bool(_trusthosts(u)),
+               f"REST API user '{n}': " + ("trusted hosts restricted" if _trusthosts(u) else "usable from any address"),
+               f"config system api-user / edit {n} / config trusthost")
+
+    for i in interfaces or []:
+        access = set(str(i.get("allowaccess") or "").split())
+        n, role = i.get("name"), i.get("role")
+        cleartext = sorted(access & {"http", "telnet"})
+        if cleartext:
+            _check(out, "INTERFACE_CLEARTEXT_ADMIN", "high", False, f"interface '{n}' allows {', '.join(cleartext)}",
+                   f"config system interface / edit {n} / unselect allowaccess {' '.join(cleartext)}")
+        mgmt = sorted(access & {"https", "ssh", "snmp", "fgfm"})
+        if role == "wan" and mgmt:
+            _check(out, "WAN_ADMIN_ACCESS", "critical" if {"https", "ssh"} & set(mgmt) else "high", False,
+                   f"WAN interface '{n}' allows {', '.join(mgmt)}",
+                   "Remove management access from WAN interfaces; manage over VPN or a dedicated management interface.")
+    return out

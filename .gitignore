@@ -32,3 +32,5 @@ docs/SECURITY_AUDIT_REPORT.md
 # secret files (security/SECRETS_MANAGEMENT.md): never committed
 secrets/
 .env.pre-secrets.*
+.venv-mcp/
+backend/fortigate-inventory.yaml
