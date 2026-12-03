@@ -20,7 +20,7 @@ function SlaBadge({ sla, status }: { sla: any; status: string }) {
   if (status === "resolved" || status === "closed") return sla.resolve_breached ? <span className="pill text-red-300">SLA missed</span> : <span className="pill text-emerald-300">within SLA</span>;
   if (sla.ack_breached && status === "open") return <span className="pill text-red-300" title={`Acknowledge by ${sla.ack_due}`}>ack overdue</span>;
   if (sla.resolve_breached) return <span className="pill text-red-300">resolve overdue</span>;
-  return <span className="pill bg-slate-800 text-slate-300" title="Resolve-by">due <Time v={sla.resolve_due} /></span>;
+  return <span className="pill bg-chip text-slate-300" title="Resolve-by">due <Time v={sla.resolve_due} /></span>;
 }
 
 export function Incidents() {
@@ -89,7 +89,7 @@ function TaskList({ i, onChange }: { i: any; onChange: () => void }) {
   const done = i.tasks.filter((t: any) => t.done).length;
   return (
     <Card title={`Tasks (${done}/${i.tasks.length})`}>
-      {i.tasks.length > 0 && <div className="h-1.5 bg-slate-800 rounded mb-3" aria-hidden><div className="h-1.5 bg-emerald-500 rounded" style={{ width: `${(100 * done) / i.tasks.length}%` }} /></div>}
+      {i.tasks.length > 0 && <div className="h-1.5 bg-chip rounded mb-3" aria-hidden><div className="h-1.5 bg-emerald-500 rounded" style={{ width: `${(100 * done) / i.tasks.length}%` }} /></div>}
       <ul className="space-y-1.5 mb-3">{i.tasks.map((t: any) => (
         <li key={t.id} className="flex items-start gap-2 text-sm group">
           <input type="checkbox" className="mt-1" checked={t.done} aria-label={t.text} onChange={() => toggle.mutate(t)} />
@@ -171,7 +171,7 @@ export function IncidentDetail() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {i.tactics.length ? i.tactics.map((t: string, n: number) => <span key={t} className="flex items-center gap-2">{n > 0 && <span className="text-slate-400" aria-hidden>→</span>}<span className="pill bg-indigo-500/15 text-sky-200">{TACTIC_NAMES[t] || t}</span></span>) : <span className="text-muted">—</span>}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1">{i.techniques.map((t: string) => <a key={t} className="pill bg-slate-800 text-slate-300 hover:text-slate-100" href={`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`} target="_blank" rel="noopener noreferrer">{t}</a>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1">{i.techniques.map((t: string) => <a key={t} className="pill bg-chip text-slate-300 hover:text-slate-100" href={`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`} target="_blank" rel="noopener noreferrer">{t}</a>)}</div>
           </Card>
           <Card title="Case">
             <div className="space-y-2 text-sm">
@@ -216,7 +216,7 @@ export function IncidentDetail() {
             </Card>
             <Card title={`Evidence (${i.evidence.length})`}>
               {i.evidence.length > 0 && <ul className="text-sm space-y-1 mb-3">{i.evidence.map((e: any, n: number) => (
-                <li key={n} className="cell-wrap"><span className="pill bg-slate-800 text-slate-300 mr-1">{e.type}</span>
+                <li key={n} className="cell-wrap"><span className="pill bg-chip text-slate-300 mr-1">{e.type}</span>
                   {e.type === "link" ? <a className="link" href={e.ref} target="_blank" rel="noopener noreferrer">{e.label || e.ref}</a> : e.type === "ip" ? <IpLink ip={e.ref} />
                     : e.type === "bookmark" ? <button className="link" onClick={() => nav("/hunting?tab=bookmarks")}>{e.label} (bookmark #{e.ref})</button> : <span>{e.label ? `${e.label}: ` : ""}{e.ref}</span>}
                   <span className="text-2xs text-muted ml-1">{e.added_by}</span></li>))}</ul>}

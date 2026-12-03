@@ -600,6 +600,7 @@ async def _interfaces(s, ch, sw, rows: dict, ifaces: dict, now, ticks, interval,
         r.in_errors_delta, r.out_errors_delta, r.crc_delta = rates["in_errors"], rates["out_errors"], rates["crc"]
         disc = [x for x in (rates["in_discards"], rates["out_discards"]) if x is not None]
         r.discards_delta = sum(disc) if disc else None
+        r.in_discards_delta, r.out_discards_delta = rates["in_discards"], rates["out_discards"]
         r.sample_flags, r.sample_note = rates["flags"], (rates.get("reason") or "")[:255]
         # highest speed this port has run at (up): the capacity-mismatch rule compares the current speed with it
         top = max(int(pc.get("max_speed_bps") or 0), int(speed or 0) if d["oper"] == "up" and kind == "physical" else 0) or None

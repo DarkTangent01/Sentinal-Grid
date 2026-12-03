@@ -112,6 +112,15 @@ async def test_audit_system_config(fgt):
     assert failed == {"ADMIN_IDLE_TIMEOUT", "PRE_LOGIN_BANNER", "DEFAULT_ADMIN_RENAMED", "ADMIN_TRUSTED_HOSTS",
                       "ADMIN_MFA", "WAN_ADMIN_ACCESS"}
     assert out["summary_failed"]["critical"] == 1
+    assert out["not_checked"] == ["API_USER_ACCOUNTS"]  # api-user endpoint is 404 in the fixture
+
+
+async def test_audit_system_config_empty_admin_list_is_not_a_pass(fgt):
+    fgt.get(f"{BASE}/api/v2/cmdb/system/admin").mock(return_value=ok([]))
+    out = await server.audit_system_config("lab")
+    status = {c["check"]: c["status"] for c in out["checks"]}
+    assert status["DEFAULT_ADMIN_RENAMED"] == "unknown" and status["ADMIN_ACCOUNTS"] == "unknown"
+    assert {"ADMIN_ACCOUNTS", "DEFAULT_ADMIN_RENAMED"} <= set(out["not_checked"])
 
 
 async def test_audit_report_via_protocol(fgt):
@@ -164,6 +173,18 @@ async def test_get_traffic_logs_summarizes_one_policy(fgt):
     assert len(out["samples"]) == 2 and all(s["policyid"] == 47 for s in out["samples"])
 
 
+async def test_get_traffic_logs_ip_filters(fgt):
+    route = fgt.get(f"{BASE}/api/v2/log/disk/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "results": TRAFFIC}))
+    out = await server.get_traffic_logs("lab", srcip=" 10.5.0.11 ", dstip="52.1.1.1")
+    assert route.calls[0].request.url.params.get_list("filter") == ["srcip==10.5.0.11", "dstip==52.1.1.1"]
+    # a build that ignores the filters must still not leak other hosts
+    assert out["records"] == 1 and out["top_destinations"][0]["dstip"] == "52.1.1.1"
+    for bad in ({"srcip": "10.5.0.0/24"}, {"dstip": "10.5.0.11==1 or 1"}):
+        with pytest.raises(Exception, match="single IP address"):
+            await server.mcp.call_tool("get_traffic_logs", {"firewall": "lab", **bad})
+
+
 async def test_get_traffic_logs_errors(fgt):
     fgt.get(f"{BASE}/api/v2/log/disk/traffic/forward").mock(return_value=httpx.Response(404))
     with pytest.raises(Exception, match="device=fortianalyzer"):
@@ -182,3 +203,95 @@ async def test_all_tools_are_read_only():
                                        "find_shadowed_rules", "audit_system_config", "get_traffic_logs",
                                        "audit_report"}
     assert all(t.annotations.readOnlyHint and not t.annotations.destructiveHint for t in tools)
+
+
+def test_parse_time_forms():
+    from datetime import datetime, timezone
+    from app.fgt_mcp import audit
+    now = 1_796_183_000
+    assert audit.parse_time("6h", now) == now - 6 * 3600
+    assert audit.parse_time("2D", now) == now - 2 * 86400 and audit.parse_time("90m", now) == now - 5400
+    assert audit.parse_time("1796180000") == 1_796_180_000 == audit.parse_time(1_796_180_000)
+    assert audit.parse_time("2026-12-01T18:30:00+05:30") == \
+        int(datetime(2026, 12, 1, 13, 0, tzinfo=timezone.utc).timestamp())
+    assert audit.parse_time("2026-12-01T13:00:00Z") == audit.parse_time("2026-12-01T18:30:00+05:30")
+    assert audit.parse_time("2026-12-01") == int(datetime(2026, 12, 1).timestamp())  # naive: local time
+    for bad in ("yesterday", "", "6y", True):
+        with pytest.raises(ValueError):
+            audit.parse_time(bad)
+
+
+def test_record_epoch_units():
+    from app.fgt_mcp import audit
+    assert audit.record_epoch({"_metadata": {"timestamp": 1796183376000}, "eventtime": 1}) == 1796183376.0
+    assert audit.record_epoch({"eventtime": 1796183376485624545}) == pytest.approx(1796183376.485624545)
+    assert audit.record_epoch({"eventtime": 1796183376485624}) == pytest.approx(1796183376.485624)
+    assert audit.record_epoch({"eventtime": 1796183376485}) == pytest.approx(1796183376.485)
+    assert audit.record_epoch({"eventtime": 1796183376}) == 1796183376
+    assert audit.record_epoch({"date": "2026-12-01"}) is None
+
+
+def _rec(ts: int, port: int = 443, policy: int = 47) -> dict:
+    return {"policyid": policy, "srcip": "10.5.0.11", "dstip": "52.1.1.1", "dstport": port, "proto": 6,
+            "action": "accept", "_metadata": {"timestamp": ts * 1000}}
+
+
+async def test_get_traffic_logs_time_range(fgt):
+    since, until = 1_796_100_000, 1_796_103_600
+    route = fgt.get(f"{BASE}/api/v2/log/fortianalyzer/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "results": [
+            _rec(until + 5),               # after the range: a build that ignored the filter must not leak it
+            _rec(until, 7001), _rec(since + 60, 7002), _rec(since),
+            _rec(since - 1, 21),           # before the range
+            {"policyid": 47, "dstip": "52.1.1.1", "dstport": 80, "proto": 6},  # no timestamp: kept
+        ]}))
+    out = await server.get_traffic_logs("lab", policyid=47, device="fortianalyzer", since=str(since), until=until)
+    params = route.calls[0].request.url.params
+    assert params.get_list("filter") == ["policyid==47", f"_metadata.timestamp>={since * 1000}",
+                                         f"_metadata.timestamp<={until * 1000 + 999}"]
+    assert out["destination_ports"] == ["tcp/80", "tcp/443", "tcp/7001", "tcp/7002"] and out["records"] == 4
+    w = out["window"]
+    assert w["since"] == audit_iso(since) and w["until"] == audit_iso(until)
+    assert (w["oldest_record"], w["newest_record"]) == (audit_iso(since), audit_iso(until))
+    assert "window_note" not in out
+
+
+async def test_get_traffic_logs_time_range_truncated_and_errors(fgt):
+    fgt.get(f"{BASE}/api/v2/log/memory/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "results": [_rec(1_796_100_000 - i) for i in range(3)]}))
+    out = await server.get_traffic_logs("lab", policyid=47, device="memory", since=1_795_000_000, max_records=2)
+    assert out["truncated"] is True and out["window"]["oldest_record"] == audit_iso(1_796_100_000 - 1)
+    assert "Narrow since/until" in out["window_note"]
+    with pytest.raises(Exception, match="since must be earlier"):
+        await server.mcp.call_tool("get_traffic_logs", {"firewall": "lab", "since": "1h", "until": "2h"})
+    with pytest.raises(Exception, match="unrecognised time"):
+        await server.mcp.call_tool("get_traffic_logs", {"firewall": "lab", "since": "last tuesday"})
+
+
+def audit_iso(ts):
+    from app.fgt_mcp import audit
+    return audit.iso_local(ts)
+
+
+async def test_get_traffic_logs_waits_for_search_to_complete(fgt):
+    """FortiAnalyzer returns partial, newest-first results until completed=100; the tool must not stop there."""
+    partial = {"status": "success", "session_id": 9, "ready": True, "completed": 20, "total_lines": 1,
+               "results": [_rec(1_796_100_000)]}
+    done = {"status": "success", "session_id": 9, "ready": True, "completed": 100, "total_lines": 3,
+            "results": [_rec(1_796_100_000), _rec(1_796_000_000, 7002), _rec(1_795_990_000, 123)]}
+    route = fgt.get(f"{BASE}/api/v2/log/fortianalyzer/traffic/forward").mock(side_effect=[
+        httpx.Response(200, json={"status": "success", "session_id": 9, "ready": False, "completed": 0}),
+        httpx.Response(200, json=partial), httpx.Response(200, json=done)])
+    out = await server.get_traffic_logs("lab", policyid=47, device="fortianalyzer", since=1_795_000_000)
+    assert route.call_count == 3 and route.calls[2].request.url.params["session_id"] == "9"
+    assert out["records"] == 3 and out["matching_lines"] == 3 and out["search_complete"] is True
+    assert out["destination_ports"] == ["tcp/123", "tcp/443", "tcp/7002"]
+
+
+async def test_get_traffic_logs_reports_unfinished_search(fgt, monkeypatch):
+    monkeypatch.setattr(server, "LOG_SEARCH_WAIT_S", 0.01)
+    fgt.get(f"{BASE}/api/v2/log/fortianalyzer/traffic/forward").mock(return_value=httpx.Response(200, json={
+        "status": "success", "session_id": 9, "ready": True, "completed": 40, "total_lines": 1,
+        "results": [_rec(1_796_100_000)]}))
+    out = await server.get_traffic_logs("lab", policyid=47, device="fortianalyzer")
+    assert out["search_complete"] is False and out["records"] == 1 and "40% done" in out["search_note"]

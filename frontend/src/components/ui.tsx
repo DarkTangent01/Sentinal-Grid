@@ -23,9 +23,9 @@ export function Kpi({ label, value, sub, tone, onClick }: { label: string; value
   const color = tone === "bad" ? "text-red-400" : tone === "warn" ? "text-amber-300" : "text-slate-100";
   const Tag = onClick ? "button" : "div";
   return (
-    <Tag type={onClick ? "button" : undefined} className={`card px-3.5 py-3 text-left ${onClick ? "card-interactive cursor-pointer" : ""}`} onClick={onClick}>
+    <Tag type={onClick ? "button" : undefined} className={`card kpi relative overflow-hidden px-3.5 py-3 text-left ${tone ? `kpi-${tone}` : ""} ${onClick ? "card-interactive cursor-pointer" : ""}`} onClick={onClick}>
       <div className="flex items-start gap-2">
-        <div className="text-xs text-muted leading-tight line-clamp-2 flex-1" title={label}>{label}</div>
+        <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-subtle leading-tight line-clamp-2 flex-1" title={label}>{label}</div>
         {tone && <span className={`dot mt-0.5 ${TONE_DOT[tone]}`} role="img" aria-label={TONE_TEXT[tone]} />}
       </div>
       <div className={`metric mt-1 truncate ${color}`}>{value}</div>
@@ -172,7 +172,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
       {tabs.map((t) => (
         <button key={t.key} type="button" role="tab" data-tab={t.key} aria-selected={value === t.key} tabIndex={value === t.key ? 0 : -1}
           onClick={() => onChange(t.key)}
-          className={`shrink-0 px-3 py-2 text-[13px] -mb-px border-b-2 whitespace-nowrap transition-colors duration-150 ${value === t.key ? "border-slate-200 text-slate-100 font-medium" : "border-transparent text-muted hover:text-slate-200 hover:border-slate-600"}`}>
+          className={`shrink-0 px-3 py-2 text-[13px] -mb-px border-b-2 whitespace-nowrap transition-colors duration-150 ${value === t.key ? "border-nav-indicator text-slate-100 font-semibold" : "border-transparent text-muted hover:text-slate-200 hover:border-line-strong"}`}>
           {t.label}
         </button>
       ))}
@@ -233,7 +233,7 @@ function useDialog(ref: RefObject<HTMLElement>, onClose: () => void) {
 }
 
 const CloseButton = ({ onClose }: { onClose: () => void }) => (
-  <button type="button" aria-label="Close" className="shrink-0 rounded-md p-1 text-muted hover:text-slate-100 hover:bg-slate-800/70 transition-colors" onClick={onClose}>
+  <button type="button" aria-label="Close" className="shrink-0 rounded-md p-1 text-muted hover:text-slate-100 hover:bg-chip transition-colors" onClick={onClose}>
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg></button>
 );
 
@@ -256,7 +256,7 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
   return (
     <div className="fixed inset-0 z-40 bg-scrim/60 animate-fade-in" onClick={onClose}>
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="absolute right-0 top-0 bottom-0 w-full max-w-3xl bg-panel border-l border-line shadow-pop overflow-auto outline-none animate-slide-in" onClick={(e) => e.stopPropagation()}>
-        <div className="card-h sticky top-0 bg-panel/95 backdrop-blur z-10 !py-3"><h2 className="truncate text-[15px]">{title}</h2><CloseButton onClose={onClose} /></div>
+        <div className="card-h sticky top-0 bg-panel z-10 !py-3"><h2 className="truncate text-[15px]">{title}</h2><CloseButton onClose={onClose} /></div>
         <div className="p-4">{children}</div>
       </aside>
     </div>
@@ -265,8 +265,8 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
 
 export function Bar({ value, max }: { value: number; max: number }) {
   return (
-    <div className="h-1 bg-slate-800 rounded-full w-16 hidden md:inline-block align-middle ml-2 overflow-hidden" aria-hidden>
-      <div className="h-1 bg-slate-400 rounded-full" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
+    <div className="h-1 bg-chip rounded-full w-16 hidden md:inline-block align-middle ml-2 overflow-hidden" aria-hidden>
+      <div className="h-1 bg-brand-500 rounded-full" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
     </div>
   );
 }

@@ -5,17 +5,21 @@ colours) and differ only in name and accent.
 
 | Product | Tagline | Accent |
 |---|---|---|
-| **Sentinel NMS** | Network Monitoring & Intelligence | sky `#38BDF8` (restrained: selected navigation, own chart series, highlights) |
-| **Sentinel Grid** | Security Intelligence Platform | violet `#A78BFA` (same restraint) |
+| **Sentinel Grid** | Security Intelligence Platform | teal `#2DD4BF` night / `#0F766E` day (restrained: selected navigation, own chart series, the mark) |
+| **Sentinel NMS** | Network Monitoring & Intelligence | indigo `#818CF8` night / `#4F46E5` day (same restraint) |
+
+Primary actions are **teal in both products**: teal is the platform's action colour, the product accent tells the
+two apart.
 
 Use exactly these names. Not "Sentinel SIEM", "Grid SIEM" or "Sentinel Security".
 
 ## 1. Brand identity
 
 Sentinel stands for visibility, intelligence, protection, precision and operational control. The voice is calm and
-exact: say what is measured, what is estimated, and what is not known. The visual language is **minimal black**: true
-black and neutral graphite surfaces, one hairline border, neutral primary actions, restrained product accents, status
-colours only for status, compact density, and no gradients, glows, patterns or decorative animation anywhere.
+exact: say what is measured, what is estimated, and what is not known. The visual language is **operational
+graphite**: slate / graphite surfaces at night and a cool-slate canvas with white surfaces by day, one hairline
+border and a faint card shadow, teal actions, restrained product accents, status colours only for status, compact
+density, and no gradients, glows, glassmorphism or decorative animation in the app.
 
 ## 2. Logo
 
@@ -67,31 +71,38 @@ cd frontend && python3 scripts/generate-brand.py   # needs Pillow
 
 Every colour is a token: CSS variables in `src/index.css` and Tailwind names in `tailwind.config.js`.
 - **Components never use hex literals.** `src/lib/uiConsistency.test.ts` enforces this. The only allowlisted files
-  are the logo, the always-dark launch screens and the chart palette.
-- **Themes.** Night is the default. Day mirrors every scale one step darker so the same classes keep AA contrast.
-- **Accent switch.** `<html data-product="nms|grid">` switches `--accent` / `brand-*` and `--chart-primary`. It does
-  **not** recolour primary buttons: those are neutral in both products.
+  are the logo (`Brand.tsx`) and the chart palette (`Chart.tsx`). Launch screens use tokens like every other page.
+- **Themes.** Day, Night and System (section 11). Day mirrors every Tailwind scale (400 → 600 …) so the same classes
+  keep AA contrast, and redefines the semantic tokens below.
+- **Accent switch.** `<html data-product="grid|nms">` switches `--accent` / `brand-*`, `--chart-primary` and
+  `--nav-indicator`. Primary buttons (`--solid-brand`) stay teal in both products.
 
-### Foundation (night)
+### Foundation
 
-| Token | Value | Tailwind |
-|---|---|---|
-| Application background | `#090909` | `bg-bg` |
-| Sidebar / header | `#0A0A0A` | `bg-panel2` |
-| Surface (cards) | `#111111` | `bg-panel` |
-| Secondary surface (tile in a card, row hover) | `#161616` | `--surface-tile` |
-| Elevated (menus, dialogs, tooltips) | `#1C1C1C` | `bg-elevated` |
-| Hover | `#222222` | `bg-hover` |
-| Border | `#292929` | `border-line` |
-| Strong border | `#383838` | `border-line-strong` |
-| Primary text | `#F5F5F5` | `text-slate-100` |
-| Secondary text | `#A1A1AA` | `text-muted` / `text-slate-400` |
-| Muted text | `#71717A` | `text-subtle` / `text-slate-500` |
-| Disabled text | `#52525B` | `text-disabled` |
-| Primary action | `#F5F5F5` fill, `#090909` text (day: black fill, white text) | `bg-solid-brand text-solid-on` |
+| Token | Night | Day | Tailwind |
+|---|---|---|---|
+| Application background `--bg` | `#111827` | `#F1F4F8` | `bg-bg` |
+| Sidebar / header `--surface-2`, `--nav` | `#0C121F` | `#FFFFFF` | `bg-panel2`, `bg-nav` |
+| Surface (cards) `--surface` | `#1A2333` | `#FFFFFF` | `bg-panel` |
+| Tile in a card, row hover `--surface-tile` | `#212C3F` | `#F7F9FB` | `bg-tile` |
+| Elevated (menus, dialogs, tooltips) `--surface-3` | `#273449` | `#FFFFFF` | `bg-elevated` |
+| Hover `--surface-hover` | `#2B3950` | `#EEF2F6` | `bg-hover` |
+| Chip / bar track `--chip`, `--chip-strong` | `#2C3A51`, `#3D4D66` | `#E8EDF3`, `#D6DEE8` | `bg-chip`, `bg-chip-strong` |
+| Code / transcript `--code` | `#0D1422` | `#F6F8FB` | `bg-code` |
+| Border `--border` / strong | `#2E3B51` / `#42526C` | `#DEE4EC` / `#C8D1DD` | `border-line`, `border-line-strong` |
+| Primary text `--text` | `#F1F5F9` | `#0F172A` | `text-slate-100` |
+| Secondary text `--text-muted` | `#CBD5E1` | `#334155` | `text-muted` |
+| Muted text `--text-subtle` | `#94A3B8` | `#5C6A7F` | `text-subtle` |
+| Disabled `--text-disabled` | `#64748B` | `#94A3B8` | `text-disabled` |
+| Primary action `--solid-brand` / `--solid-on` | `#14B8A6` / `#042F2E` | `#0F766E` / `#FFFFFF` | `bg-solid-brand text-solid-on` |
+| Focus ring `--focus` | `#2DD4BF` | `#0D9488` | `:focus-visible` |
+| Selected navigation `--nav-active` / indicator | `#212C3F` / product accent | teal- or indigo-tinted / product accent | `bg-nav-active`, `bg-nav-indicator` |
+| Secondary accent `--accent-2` | `#818CF8` | `#4F46E5` | `text-accent-2` |
 
-The `slate-*` scale is mapped to Tailwind's neutral `zinc`, so existing classes carry no blue tint. Day uses white
-`#FFFFFF` / `#FAFAFA` surfaces, `#E4E4E7` borders and `#09090B` text.
+Contrast (measured): muted text on cards 6.2:1 night, 5.5:1 day; button text 5.8:1 night, 5.5:1 day; product accent
+on cards 8.5:1 night, 5.5:1 day.
+
+The `slate-*` scale is Tailwind's cool `slate`; `teal-*` is Tailwind teal.
 
 ### Product accent: where it appears, and nowhere else
 
@@ -100,8 +111,10 @@ The `slate-*` scale is mapped to Tailwind's neutral `zinc`, so existing classes 
 - the product word on launch screens, and the logo mark;
 - a meaningful highlight, sparingly.
 
-Not on buttons, links, tabs, focus rings, pills or badges: links are neutral and underlined, the selected tab has a
-neutral underline, focus is a neutral ring, and pills are neutral chips.
+- the selected tab's underline.
+
+Not on buttons (teal for both products), links, focus rings (teal), pills or badges: links are neutral and underlined
+(teal underline on hover) and pills are neutral chips.
 
 ### Status (one meaning everywhere)
 
@@ -111,10 +124,10 @@ neutral underline, focus is a neutral ring, and pills are neutral chips.
 | Warning / degraded | `#F59E0B` | `amber-*`, `text-warn`, `.dot-warn` |
 | Critical / down | `#EF4444` | `red-*`, `text-bad`, `.dot-bad` |
 | Informational | `#38BDF8` | `sky-*`, `.dot-info` |
-| Unknown / disabled | `#71717A` | `slate-500`, `.dot-unknown` |
+| Unknown / disabled | `#64748B` | `slate-500`, `.dot-unknown` |
 
 **Severity** (`<Sev>`, `.sev-*`): a small dot plus the coloured word, no tinted background. Critical `#EF4444`, high
-`#F97316`, medium `#F59E0B`, low `#38BDF8`, informational `#71717A`.
+`#F97316`, medium `#F59E0B`, low `#38BDF8`, informational `#64748B`.
 
 **Status pills** (alert state, compliance result, health and so on) are neutral chips (`.pill`) with the state's text
 colour; no tinted fill or ring. Status dots never pulse.
@@ -124,13 +137,16 @@ name, and pills carry the word.
 
 ### Charts (`components/Chart.tsx`)
 
-- **Categorical palette.** Product accent first, then neutral greys and a few muted hues; avoids pure green, red and
-  amber so a category is never read as a status. Night: `#38BDF8 #2DD4BF #A78BFA #A1A1AA #F472B6 #FBBF24 #71717A #D4D4D8`; "Other" and "Unknown" are always the muted grey.
+- **Categorical palette.** Teal and indigo first, then sky, slate, pink, violet, sand and a light / deep slate; avoids
+  green, red, amber and orange so a category is never read as a status. Night:
+  `#2DD4BF #818CF8 #38BDF8 #94A3B8 #F472B6 #C084FC #E7C58F #CBD5E1`; day:
+  `#0F766E #4F46E5 #0284C7 #64748B #DB2777 #9333EA #A16207 #1E293B`. "Other" and "Unknown" are always the muted grey.
+- **Sequential (magnitude) ramp:** one teal hue, low → high.
 - **More than 8 series:** fold the rest into "Other".
 - **Roles:** `primary` (product accent), `alert` (`#EF4444`), `warn` (`#F59E0B`, dashed beside alert), `muted`.
 - **Status:** `STATUS_HEX` and `statusColor(theme, state)`.
-- **Chrome:** `#1C1C1C` tooltips with a `#383838` border and no shadow, `#292929` axes, `#1C1C1C` grid lines, `#A1A1AA`
-  labels. Lines are 1.5 px and straight (no smoothing); area fills are 6 % opacity.
+- **Chrome:** tooltips on the elevated surface (`#273449` night / white day) with a strong border and a soft shadow,
+  axes on `--border`, grid lines one step fainter, labels in muted text. Topology and graph nodes use `STATUS_HEX`. Lines are 1.5 px and straight (no smoothing); area fills are 6 % opacity.
 
 ## 4. Typography
 
@@ -235,14 +251,47 @@ drawer slide and the skeleton shimmer. No hover lift, glow, pulsing status dot o
 
 ## 11. Theme rules
 
-- Night is the primary theme (`theme-init.js` default). The day theme uses the same tokens. The user's choice is
-  remembered per browser.
-- **Do:** use tokens (`bg-panel`, `text-muted`, `border-line`, `brand-*`, status hues).
+**Modes.** Day, Night and System, chosen with the segmented control in the header (and on the launch screens).
+It is a radio group: arrow keys move the choice, each option has an accessible name, and the group announces the
+theme in effect.
+
+**Priority.** 1. the user's choice, 2. the operating system's light / dark setting while System is chosen, 3. Night.
+
+**Persistence.**
+- Browser: `localStorage["siem.theme"]` (`light` | `dark` | `system`), shared by both products and every tab
+  (a change in one tab applies in the others).
+- Account: `users.theme` (migration 0042), saved through `PUT /api/auth/me/preferences {"theme": …}` on every switch
+  (`keepalive`, so a reload right after switching still saves it) and returned by `/api/auth/me`. The account value is
+  applied once per browser session (sign-in or a new tab), so the choice follows the user to other browsers; after
+  that the browser's own choice wins.
+
+**No flash.** `public/theme-init.js` runs before the first paint (CSP-safe external script) and applies the same
+rule, including System, and sets `<meta name="theme-color">`. The provider (`src/lib/theme.tsx`) takes over after
+that, listens to OS changes while in System mode and never reloads the app.
+
+**Transitions.** Switching adds `html.theme-switching` for about 200 ms, which cross-fades only colour properties.
+Off with `prefers-reduced-motion`.
+
+**Re-rendering.** Only components that call `useTheme()` re-render on a switch (charts, graphs and maps that need hex
+colours; they re-create their ECharts instance with the matching registered theme). Everything else follows the CSS
+variables without a React update.
+
+**Scrollbars** (`src/index.css`): slim (10 px, 6 px in the sidebar, menus, dialogs and code), no arrow buttons, a
+rounded `--chip-strong` thumb on a transparent track that darkens on hover and while dragged; the main page scroller
+has a faint track. The sidebar's bar appears only on hover. Firefox gets the same colours through `scrollbar-color`.
+
+**Dropdowns.** Every native `<select>` has the theme chevron (drawn with token-coloured gradients, no image), a strong
+border on hover and a teal focus ring; the open list uses the elevated surface and the selected option the
+navigation highlight where the platform allows styling options (macOS draws its own menu in the page's colour
+scheme). Date / time pickers follow the colour scheme. Custom popover lists use `.menu`, `.menu-label`,
+`.menu-item` (`aria-checked="true"` = current) and `.menu-sep`.
+
+- **Do:** use tokens (`bg-panel`, `bg-tile`, `bg-chip`, `bg-code`, `text-muted`, `border-line`, `brand-*`, status hues).
 - **Don't:**
   - use hex literals in components;
   - use `var(--token)` directly as a colour (tokens are RGB triplets: use `rgb(var(--token) / a)` in CSS);
-  - set product colours outside `brand-*`, or use the accent for buttons, links or pills.
-- The launch screens (sign-in, product selection) are always black by design.
+  - use `bg-slate-800` / `bg-slate-950` for chips or code (they disappear on night cards): use `bg-chip` / `bg-code`;
+  - set product colours outside `brand-*`, or use red / orange / amber for anything but severity and status.
 
 ## 12. Examples
 

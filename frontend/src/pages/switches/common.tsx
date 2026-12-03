@@ -17,7 +17,7 @@ export function useSwitchMeta() {
 
 const STATE: Record<string, [string, string]> = {
   up: ["bg-emerald-400", "Up"], down: ["bg-red-500", "Down"], auth_failed: ["bg-red-400", "Auth failed"],
-  unknown: ["bg-slate-500", "Pending"], paused: ["bg-slate-700", "Paused"],
+  unknown: ["bg-slate-500", "Pending"], paused: ["bg-chip-strong", "Paused"],
 };
 
 export function StateDot({ s, monitoring }: { s: string; monitoring?: string }) {

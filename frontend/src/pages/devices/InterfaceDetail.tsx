@@ -11,6 +11,7 @@ import { Chart, PALETTES, SERIES_ROLE, axisStyle } from "../../components/Chart"
 import { Card, Empty, Loading, Sev, StatStrip, TableWrap, Time } from "../../components/ui";
 import { EventTable } from "../switches/SwitchesPage";
 import { Bps, Flags, KV, Oper, SeriesChart } from "../switches/common";
+import { inOut } from "./interfaces";
 import { RANGE_OPTIONS, SOURCE_LABEL, UNITS, Unit, fmtBytesTotal, fmtIn, inUnit, peakOf, resolveUnit, shifted } from "./bandwidth";
 
 const COMPARE: [string, string][] = [["", "No comparison"], ["previous", "Previous period"], ["day", "Same time yesterday"], ["week", "Same time last week"]];
@@ -40,7 +41,7 @@ export function InterfaceDetail() {
     <nav className="text-xs text-muted flex flex-wrap items-center gap-1.5" aria-label="Breadcrumb">
       <Link to="/switches?tab=inventory" className="link">Devices</Link><span>/</span>
       <Link to={`/switches/${sid}`} className="link">{d?.device?.name || info.data?.switch?.name || `#${sid}`}</Link><span>/</span>
-      <Link to={`/switches/${sid}?tab=interfaces`} className="link">Interfaces</Link><span>/</span><span className="text-slate-200">{x?.name || ifx}</span>
+      <Link to={`/nms/interfaces?device=${sid}`} className="link">Interfaces</Link><span>/</span><span className="text-slate-200">{x?.name || ifx}</span>
     </nav>
     {x && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <h1 className="page-title">{x.name}</h1>{x.alias && <span className="text-muted">{x.alias}</span>}
@@ -69,7 +70,8 @@ export function InterfaceDetail() {
         <Card title="Utilisation (peak per interval)">{x?.speed_bps ? <SeriesChart points={pts} unit="pct" yMax={100} bucket={d.series.bucket_seconds} height={200}
           series={[{ key: "rx_util", name: "Inbound %" }, { key: "tx_util", name: "Outbound %" }]} /> : <Empty text="No reliable interface speed: utilisation is not calculated." />}</Card>
         <Card title="Errors and discards (per interval)"><SeriesChart points={pts} unit="count" bucket={d.series.bucket_seconds} height={200}
-          series={[{ key: "errors", name: "Errors", bar: true, color: "alert" }, { key: "discards", name: "Discards", bar: true, color: "muted" }]} /></Card>
+          series={[{ key: "in_errors", name: "Errors in", bar: true, color: "alert" }, { key: "out_errors", name: "Errors out", bar: true },
+            { key: "in_discards", name: "Discards in", bar: true, color: "muted" }, { key: "out_discards", name: "Discards out", bar: true }]} /></Card>
       </div>
     </>}
     <div className="grid gap-3 lg:grid-cols-2 items-start">
@@ -88,7 +90,7 @@ export function InterfaceDetail() {
   </div>;
 }
 
-function BandwidthChart({ pts, cpts, unit, bucket, cmpLabel }: { pts: any[]; cpts: any[]; unit: Exclude<Unit, "auto">; bucket: number; cmpLabel?: string }) {
+export function BandwidthChart({ pts, cpts, unit, bucket, cmpLabel }: { pts: any[]; cpts: any[]; unit: Exclude<Unit, "auto">; bucket: number; cmpLabel?: string }) {
   const { theme } = useTheme();
   const option = useMemo(() => {
     const line = (name: string, data: any[], key: string, color: string, dashed = false, area = false) => ({
@@ -123,8 +125,8 @@ function Stats({ s, c, cur, unit, speed }: { s: any; c?: any; cur: any; unit: Ex
   return <div className="mt-3 space-y-2">
     <TableWrap><table className="tbl"><thead><tr><th></th><th className="num">Inbound</th><th className="num">Outbound</th>{c && <th className="num">Comparison (in / out)</th>}</tr></thead>
       <tbody>{rows.map(([k, a, b, cc]) => <tr key={k}><td className="text-muted">{k}</td><td className="num">{a}</td><td className="num">{b}</td>{c && <td className="num text-muted">{cc ?? ""}</td>}</tr>)}</tbody></table></TableWrap>
-    <StatStrip items={[["Capacity", speed ? fmtIn(speed, speed >= 1e9 ? "Gbps" : "Mbps") : "unknown"], ["Errors in / out", `${fmtNum(s.errors.in)} / ${fmtNum(s.errors.out)}`],
-      ["Discards in / out", `${fmtNum(s.discards.in)} / ${fmtNum(s.discards.out)}`], ["Valid samples", `${fmtNum(s.rated_samples)} of ${fmtNum(s.samples)}`]]} />
+    <StatStrip items={[["Capacity", speed ? fmtIn(speed, speed >= 1e9 ? "Gbps" : "Mbps") : "unknown"], ["Errors in / out", inOut(s.errors.in, s.errors.out), "— = not reported by the device"],
+      ["Discards in / out", inOut(s.discards.in, s.discards.out), "— = not reported by the device"], ["Valid samples", `${fmtNum(s.rated_samples)} of ${fmtNum(s.samples)}`]]} />
     <p className="text-2xs text-subtle">95th percentile over {s.p95_basis}; data transferred {s.bytes_basis}. Samples across a counter reset or device restart are excluded, never estimated.</p>
   </div>;
 }

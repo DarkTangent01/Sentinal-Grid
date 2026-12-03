@@ -27,7 +27,7 @@ export function Reports() {
         <Loading q={q} />
         {q.data && !q.data.definitions.length && <Empty text="No scheduled reports." />}
         {!!q.data?.definitions.length && <TableWrap><table className="tbl"><thead><tr><th>Name</th><th>Period</th><th>Delivery</th><th className="w-full">Sections</th><th>Last run</th><th /></tr></thead>
-          <tbody>{q.data.definitions.map((d: any) => <tr key={d.id}><td>{d.name}{!d.enabled && <span className="pill bg-slate-800 text-slate-400 ml-1">disabled</span>}</td><td className="text-xs">{d.period}</td>
+          <tbody>{q.data.definitions.map((d: any) => <tr key={d.id}><td>{d.name}{!d.enabled && <span className="pill bg-chip text-slate-400 ml-1">disabled</span>}</td><td className="text-xs">{d.period}</td>
             <td className="text-xs">{String(d.send_hour).padStart(2, "0")}:00 {d.tz} · {d.channel_ids.length} channel(s)</td><td className="text-xs">{d.sections.map((s: string) => SECTION_LABEL[s] || s).join(", ")}</td>
             <td><Time v={d.last_run} /></td>
             <td className="nowrap">{me.role === "admin" && <><button className="btn" disabled={run.isPending} onClick={() => run.mutate(d.id)}>{run.isPending ? "Running…" : "Run now"}</button>

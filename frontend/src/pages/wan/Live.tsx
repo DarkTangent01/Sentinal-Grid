@@ -57,7 +57,7 @@ export function WanLive() {
       <StaleBanner c={d?.collector} />
       {admin && !!sugg.data?.length && <Card title="Suggested from SD-WAN links">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          {sugg.data.map((x) => <span key={x.address} className="pill bg-slate-800 text-slate-300">{x.name} · <span className="font-mono">{x.address}</span></span>)}
+          {sugg.data.map((x) => <span key={x.address} className="pill bg-chip text-slate-300">{x.name} · <span className="font-mono">{x.address}</span></span>)}
           <button className="btn ml-auto" disabled={addSugg.isPending} onClick={() => addSugg.mutate(sugg.data!)}>Monitor all {sugg.data.length}</button>
         </div></Card>}
       <Loading q={q} />

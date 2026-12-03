@@ -414,7 +414,7 @@ function Vlans({ nav }: { nav: Nav }) {
             const deny = c.policy?.action === "deny";
             const alpha = 0.12 + 0.6 * (c.bytes / grid.max);
             return <td key={dv} title={`${fmtBytes(c.bytes)} · ${c.conversations} conversations · ${c.apps.join(", ")}${c.policy ? ` · policy: ${c.policy.name} (${c.policy.action})` : ""}`}
-              style={{ background: deny ? `rgba(220,60,60,${alpha})` : `rgba(57,135,229,${alpha})` }}>
+              style={{ background: deny ? `rgb(var(--bad) / ${alpha})` : `rgb(var(--chart-primary) / ${alpha})` }}>
               <button type="button" className="text-xs w-full" onClick={() => go({ vlan: sv || null, tab: "conversations" })}>{fmtBytes(c.bytes)}{deny && " ⚠"}</button></td>;
           })}</tr>)}</tbody></table></TableWrap>
         <TableWrap maxH="max-h-80"><table className="tbl mt-3"><thead><tr><th>From</th><th>To</th><th className="num">Traffic</th><th className="num">Conversations</th><th>Applications</th><th>Policy</th><th>Last</th></tr></thead>

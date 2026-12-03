@@ -1,6 +1,7 @@
 """FastMCP server exposing read-only FortiGate audit tools."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -126,13 +127,9 @@ async def _system(name: str) -> list[dict]:
         pwp = await _optional(c, "/api/v2/cmdb/system/password-policy", vdom=False)
         intfs = await _optional(c, "/api/v2/cmdb/system/interface", vdom=False)
         api_users = await _optional(c, "/api/v2/cmdb/system/api-user", vdom=False)
-    checks = audit.audit_system(glob.get("results") or {}, admins or [], pwp if isinstance(pwp, dict) else None,
-                                intfs or [], api_users or [])
-    if admins is None:
-        checks.append({"check": "ADMIN_ACCOUNTS", "severity": "high", "status": "unknown",
-                       "detail": "system/admin not readable by this API token's access profile",
-                       "remediation": "Grant read access to System > Administrators, or review admins manually."})
-    return checks
+    # admins/api_users stay None when unreadable: audit_system reports None and [] as 'unknown', never as a pass
+    return audit.audit_system(glob.get("results") or {}, admins, pwp if isinstance(pwp, dict) else None,
+                              intfs or [], api_users)
 
 
 # ----- tools -------------------------------------------------------------------------------------------------------
@@ -197,21 +194,30 @@ async def audit_system_config(firewall: str, failed_only: bool = False) -> dict:
     if failed_only:
         checks = [c for c in checks if c["status"] != "pass"]
     failed = [c for c in checks if c["status"] == "fail"]
-    return {"checks": checks, "failed": len(failed), "summary_failed": audit.summarize(failed)}
+    unknown = [c["check"] for c in checks if c["status"] == "unknown"]
+    return {"checks": checks, "failed": len(failed), "summary_failed": audit.summarize(failed),
+            "not_checked": unknown}
 
 
 LOG_DEVICES = ("disk", "memory", "fortianalyzer", "forticloud")
+LOG_SEARCH_WAIT_S = 90.0
 
 
 @mcp.tool(annotations=READ_ONLY)
 async def get_traffic_logs(firewall: str, policyid: int | None = None, vdom: str | None = None, device: str = "disk",
-                           subtype: str = "forward", dstport: int | None = None, max_records: int = 2000,
-                           top: int = 50, samples: int = 10) -> dict:
+                           subtype: str = "forward", dstport: int | None = None, since: str | int | None = None,
+                           until: str | int | None = None, max_records: int = 2000, top: int = 50,
+                           samples: int = 10, srcip: str | None = None, dstip: str | None = None) -> dict:
     """Read traffic logs stored on the FortiGate (newest first) and summarize them by destination: IP, hostname/SNI,
     port, protocol, service, application and action, with session and byte counts and distinct source counts.
     Use it to see what a policy actually carries before narrowing it (e.g. policyid=47).
     device: where the FortiGate keeps logs (disk|memory|fortianalyzer|forticloud). subtype: forward|local.
-    max_records caps how many log lines are read (max 10000); samples returns that many raw lines (max 50)."""
+    since/until limit the time range: a relative age ("30m", "6h", "2d", "1w" before now), an ISO date/time
+    ("2026-12-01T18:30", local time of the server unless it has an offset) or epoch seconds. Within the range the
+    newest max_records lines are read, so for a long range check `window.oldest_record` and add dstport to see
+    rarer ports. max_records caps how many log lines are read (max 10000); samples returns that many raw lines
+    (max 50). srcip/dstip narrow the search to one source or destination IP address (e.g. what one device sends,
+    or what policy 0 denied for it)."""
     if device not in LOG_DEVICES:
         raise ToolError(f"device must be one of {', '.join(LOG_DEVICES)}")
     if subtype not in ("forward", "local"):
@@ -225,30 +231,73 @@ async def get_traffic_logs(firewall: str, policyid: int | None = None, vdom: str
         if not 0 < dstport < 65536:
             raise ToolError("dstport must be 1-65535")
         filters.append(f"dstport=={int(dstport)}")
+    ips: dict[str, str] = {}
+    for field, value in (("srcip", srcip), ("dstip", dstip)):
+        if value in (None, ""):
+            continue
+        try:
+            ips[field] = str(ipaddress.ip_address(str(value).strip()))
+        except ValueError as e:
+            raise ToolError(f"{field} must be a single IP address") from e
+        filters.append(f"{field}=={ips[field]}")
+    try:
+        t_since = audit.parse_time(since) if since not in (None, "") else None
+        t_until = audit.parse_time(until) if until not in (None, "") else None
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+    if t_since is not None and t_until is not None and t_since >= t_until:
+        raise ToolError("since must be earlier than until")
+    # FortiOS 7.4 accepts range filters on _metadata.timestamp (epoch ms) for disk, memory and FortiAnalyzer logs;
+    # eventtime, itime and date filters return HTTP 500 there
+    if t_since is not None:
+        filters.append(f"_metadata.timestamp>={t_since * 1000}")
+    if t_until is not None:
+        filters.append(f"_metadata.timestamp<={t_until * 1000 + 999}")
     max_records = max(1, min(max_records, 10_000))
     rows = min(500, max_records)
     records: list[dict] = []
+    progress: dict = {}
     async with _client(firewall, vdom) as c:
         try:
+            # wait for the search to finish: until then FortiAnalyzer returns only the newest few minutes of matches
             async for page in c.iter_logs(device, "traffic", subtype, rows=rows, max_pages=-(-max_records // rows),
-                                          filters=filters):
+                                          filters=filters, wait_complete=LOG_SEARCH_WAIT_S, progress=progress):
                 records.extend(r for r in page if isinstance(r, dict))
                 if len(records) >= max_records:
                     break
         except FortiGateNotSupported as e:
             raise ToolError(f"{firewall}: no '{device}' traffic logs via the API ({e}). If logs go to FortiAnalyzer "
                             "or FortiCloud, try device=fortianalyzer or device=forticloud.") from e
-    truncated = len(records) >= max_records
+    total_lines = audit._int(progress.get("total_lines"))
+    truncated = len(records) >= max_records or (total_lines is not None and total_lines > len(records))
     records = records[:max_records]
     # re-apply the filters locally: if a FortiOS build ignores a filter, results must still not mix policies or ports
     if policyid is not None:
         records = [r for r in records if audit._int(r.get("policyid")) == policyid]
     if dstport is not None:
         records = [r for r in records if audit._int(r.get("dstport")) == dstport]
+    for field, value in ips.items():
+        records = [r for r in records if str(r.get(field) or "").strip() == value]
+    if t_since is not None or t_until is not None:
+        lo, hi = t_since if t_since is not None else float("-inf"), t_until + 1 if t_until is not None else float("inf")
+        records = [r for r in records if (e := audit.record_epoch(r)) is None or lo <= e < hi]
     out = audit.summarize_traffic(records, top=top)
     out.update({"firewall": firewall, "device": device, "subtype": subtype, "filters": filters,
-                "truncated": truncated,
+                "truncated": truncated, "matching_lines": total_lines,
+                "search_complete": progress.get("complete", True),
                 "samples": audit.log_sample(records, max(0, min(samples, 50)))})
+    stamps = [e for e in map(audit.record_epoch, records) if e is not None]
+    out["window"] = {"since": audit.iso_local(t_since), "until": audit.iso_local(t_until),
+                     "oldest_record": audit.iso_local(min(stamps)) if stamps else None,
+                     "newest_record": audit.iso_local(max(stamps)) if stamps else None}
+    if truncated and stamps:
+        out["window_note"] = (f"Only the newest {len(records)} lines were read, so the results cover "
+                              f"{out['window']['oldest_record']} onwards, not the whole range. Narrow since/until "
+                              "or add dstport to cover older or rarer traffic.")
+    if progress.get("complete") is False:
+        out["search_note"] = (f"The log search was still running after {LOG_SEARCH_WAIT_S:.0f}s "
+                              f"({progress.get('completed')}% done), so older matches may be missing. Narrow "
+                              "since/until or add dstport and run it again.")
     if not records:
         out["note"] = ("No matching log lines. Check that the policy logs traffic (logtraffic all), that logs are kept "
                        f"on '{device}', and that the API admin's profile can read logs.")

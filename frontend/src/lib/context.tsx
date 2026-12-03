@@ -68,7 +68,7 @@ export function useData<T = any>(path: string, extra?: Params, opts?: Partial<Us
   });
 }
 
-export interface Me { id: number; username: string; role: "admin" | "analyst"; timezone: string;
+export interface Me { id: number; username: string; role: "admin" | "analyst"; timezone: string; theme?: "" | "light" | "dark" | "system";
   products: ("grid" | "nms")[]; default_product?: "grid" | "nms" | null }
 export const MeCtx = createContext<Me | null>(null);
 export const useMe = () => useContext(MeCtx)!;

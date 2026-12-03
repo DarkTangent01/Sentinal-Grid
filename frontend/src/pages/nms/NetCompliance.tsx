@@ -37,7 +37,7 @@ function Split({ x }: { x: { pass: number; fail: number; not_evaluated: number; 
   if (!t) return <span className="text-muted text-xs">—</span>;
   const w = (n: number) => `${(100 * n) / t}%`;
   return <div className="min-w-[8rem]">
-    <div className="flex h-1.5 rounded overflow-hidden bg-slate-800" aria-hidden>
+    <div className="flex h-1.5 rounded overflow-hidden bg-chip" aria-hidden>
       <div className="bg-emerald-500" style={{ width: w(x.pass) }} /><div className="bg-red-500" style={{ width: w(x.fail) }} />
       <div className="bg-sky-500" style={{ width: w(x.excepted || 0) }} /><div className="bg-slate-500/50" style={{ width: w(x.not_evaluated) }} /></div>
     <div className="text-2xs text-muted mt-0.5 tabular-nums">{x.pass} met · {x.fail} not met · {x.not_evaluated} no evidence{x.excepted ? ` · ${x.excepted} excepted` : ""}</div>

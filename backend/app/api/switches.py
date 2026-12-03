@@ -151,7 +151,8 @@ def _ifrow(r: SwitchInterface, sw: Switch | None = None) -> dict:
          "mtu": r.mtu, "speed_bps": r.speed_bps, "speed_source": r.speed_source, "admin": r.admin, "oper": r.oper, "duplex": r.duplex, "mac": r.mac,
          "mode": r.mode, "access_vlan": r.access_vlan, "native_vlan": r.native_vlan, "lag_ifindex": r.lag_ifindex, "poe": r.poe,
          "rx_bps": r.rx_bps, "tx_bps": r.tx_bps, "rx_util": r.rx_util, "tx_util": r.tx_util, "in_errors": r.in_errors_delta, "out_errors": r.out_errors_delta,
-         "crc": r.crc_delta, "discards": r.discards_delta, "flags": flag_names(r.sample_flags or 0), "note": r.sample_note,
+         "crc": r.crc_delta, "discards": r.discards_delta,
+         "in_discards": r.in_discards_delta, "out_discards": r.out_discards_delta, "flags": flag_names(r.sample_flags or 0), "note": r.sample_note,
          "hc_counters": bool((r.counters or {}).get("hc")), "last_change_at": iso(r.last_change_at), "last_sample_at": iso(r.last_sample_at),
          "present": r.present, "monitored": r.monitored, "thresholds": r.thresholds or {}}
     if sw is not None:

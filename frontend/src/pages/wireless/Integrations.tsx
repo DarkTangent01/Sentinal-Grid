@@ -31,7 +31,7 @@ export function IntegrationsTab() {
       <Loading q={q} />
       {q.data && (!items.length ? <Empty text="No integrations. Cisco Catalyst 9800 controllers are polled over SNMP and need none." /> :
         <TableWrap><table className="tbl"><thead><tr><th>Name</th><th>Kind</th><th>API</th><th>Last sync</th><th>Result</th><th className="num">APs</th><th className="num">Clients</th><th /></tr></thead>
-          <tbody>{items.map((i) => <tr key={i.id}><td className="font-medium">{i.name}{!i.enabled && <span className="pill bg-slate-800 text-slate-400 ml-1">disabled</span>}</td>
+          <tbody>{items.map((i) => <tr key={i.id}><td className="font-medium">{i.name}{!i.enabled && <span className="pill bg-chip text-slate-400 ml-1">disabled</span>}</td>
             <td className="text-xs">{i.kind_label}</td><td className="text-xs font-mono">{i.base_url}</td><td className="text-xs whitespace-nowrap"><Time v={i.last_sync_at} /></td>
             <td className="text-xs">{i.last_error ? <span className="text-red-300">{i.last_error}</span> : i.last_ok_at ? <span className="text-emerald-300">ok</span> : "—"}</td>
             <td className="num">{i.stats?.aps ?? ""}</td><td className="num">{i.stats?.clients ?? ""}{i.stats?.truncated ? "+" : ""}</td>

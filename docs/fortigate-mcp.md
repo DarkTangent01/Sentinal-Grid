@@ -41,8 +41,14 @@ When a setting is missing on the device, or the token can't read it, the check i
 
 **Traffic logs:** `get_traffic_logs` reads what the FortiGate exposes through its log API, so pick the `device` where
 it keeps logs: `disk`, `memory` (a small recent buffer), `fortianalyzer` or `forticloud`. A `disk` 404 means the unit
-doesn't log to disk. Through the FortiGate, FortiAnalyzer queries cover a limited recent window; query FortiAnalyzer
-directly for longer history. Hostnames (SNI) appear only when the policy has a web filter or SSL inspection profile;
+doesn't log to disk. Limit the time range with `since` and `until`: a relative age (`30m`, `6h`, `2d`, `1w` before
+now), an ISO date/time (`2026-12-01T18:30`, read as the MCP server's local time unless it has an offset) or epoch
+seconds. They are sent as `_metadata.timestamp` filters, the time field FortiOS 7.4 accepts (`eventtime`, `itime` and
+`date` filters return HTTP 500). The tool waits up to 90 s for the log search to finish, because until then
+FortiAnalyzer returns only the newest few minutes of matches; `matching_lines` is the total the search found and
+`search_complete` says whether it finished. Within the range the newest `max_records` (up to 10000) lines are read, so
+on a busy policy check `window.oldest_record`, and narrow the range or add `dstport` to see rarer ports. How far back
+FortiAnalyzer logs reach through the FortiGate depends on its retention (dc-fw1: between 16 and 20 hours). Hostnames (SNI) appear only when the policy has a web filter or SSL inspection profile;
 otherwise destinations are IPs. Use it before narrowing a broad policy: the destinations and ports it reports become
 the address and service objects that replace `all`/`ALL`.
 

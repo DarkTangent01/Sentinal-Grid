@@ -20,6 +20,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), default="analyst")  # admin | analyst
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    theme: Mapped[str] = mapped_column(String(8), default="", server_default="")  # "" (not set) | light | dark | system
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1285,7 +1286,9 @@ class SwitchInterface(Base):
     in_errors_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     out_errors_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     crc_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    discards_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    discards_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)        # in + out (kept for older readers)
+    in_discards_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)     # None = not reported / no valid sample
+    out_discards_delta: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     sample_flags: Mapped[int] = mapped_column(Integer, default=0)
     sample_note: Mapped[str] = mapped_column(String(255), default="")
     counters: Mapped[dict] = mapped_column(JSON, default=dict)               # last raw sample for the next delta

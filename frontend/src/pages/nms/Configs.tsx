@@ -60,7 +60,7 @@ function Snapshot({ id, onClose }: { id: number; onClose: () => void }) {
       <div className="flex gap-2 items-center"><span className="text-xs text-muted flex-1"><Time v={d.taken_at} /> · {d.note}</span>
         {d.diff && <button className="btn py-0.5 text-xs" onClick={() => setFull(!full)}>{full ? "Show diff" : "Show full configuration"}</button>}
         <a className="btn py-0.5 text-xs" href={downloadUrl(`/nms/config/snapshots/${id}/download`)}>Download</a></div>
-      <pre className="text-xs font-mono bg-slate-900 text-slate-100 rounded p-3 max-h-[60vh] overflow-auto whitespace-pre">{(d.diff && !full ? d.diff : d.text).split("\n").map((l: string, i: number) =>
+      <pre className="text-xs font-mono bg-code text-slate-100 rounded p-3 max-h-[60vh] overflow-auto whitespace-pre">{(d.diff && !full ? d.diff : d.text).split("\n").map((l: string, i: number) =>
         <div key={i} className={!full && d.diff ? (l.startsWith("+") && !l.startsWith("+++") ? "text-emerald-300" : l.startsWith("-") && !l.startsWith("---") ? "text-red-300" : l.startsWith("@@") ? "text-sky-300" : "") : ""}>{l || " "}</div>)}</pre>
     </div>}
   </Modal>;

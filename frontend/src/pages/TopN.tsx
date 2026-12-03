@@ -10,7 +10,7 @@ function Controls({ sort, setSort, limit, setLimit, extra }: any) {
 }
 
 const Chips = ({ items }: { items?: any[] }) => (
-  <span className="flex flex-wrap gap-1">{(items || []).filter((x) => x !== "" && x !== null).map((x, i) => <span key={i} className="pill bg-slate-800 text-slate-300 font-mono">{String(x)}</span>)}</span>
+  <span className="flex flex-wrap gap-1">{(items || []).filter((x) => x !== "" && x !== null).map((x, i) => <span key={i} className="pill bg-chip text-slate-300 font-mono">{String(x)}</span>)}</span>
 );
 
 export function Sources() {

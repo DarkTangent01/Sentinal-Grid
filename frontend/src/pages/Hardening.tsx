@@ -74,7 +74,7 @@ export function Hardening() {
           <ul className="space-y-1">
             {(plans.data || []).map((p) => (
               <li key={p.id}>
-                <button onClick={() => setSelId(p.id)} className={`w-full text-left rounded px-2 py-1.5 border ${selId === p.id ? "border-line-strong bg-hover" : "border-transparent hover:bg-slate-800/50"}`}>
+                <button onClick={() => setSelId(p.id)} className={`w-full text-left rounded px-2 py-1.5 border ${selId === p.id ? "border-line-strong bg-hover" : "border-transparent hover:bg-chip"}`}>
                   <div className="text-sm truncate">{p.name}</div>
                   <div className="text-2xs text-muted">{p.status} · <Time v={p.updated_at} /></div>
                 </button>

@@ -63,7 +63,7 @@ function Library() {
           <thead><tr><th>Tactic</th><th className="w-full">Hunt</th><th>Techniques</th><th>Range</th><th>Last run</th><th className="num">Results</th><th /></tr></thead>
           <tbody>{rows.map((h) => <tr key={h.id}>
             <td className="text-xs nowrap" title={h.tactic_name}>{h.tactic ? <><span className="font-mono">{h.tactic}</span><div className="text-muted">{h.tactic_name}</div></> : "—"}</td>
-            <td className="min-w-[16rem]"><div className="font-medium">{h.name}{!h.builtin && <span className="pill bg-slate-800 text-slate-400 ml-1">custom · {h.author}</span>}</div>
+            <td className="min-w-[16rem]"><div className="font-medium">{h.name}{!h.builtin && <span className="pill bg-chip text-slate-400 ml-1">custom · {h.author}</span>}</div>
               <div className="text-xs text-muted">{h.description}</div>
               <div className="font-mono text-2xs text-muted mt-0.5 cell-wrap">{h.query}</div></td>
             <td className="text-xs font-mono">{h.techniques.join(", ") || "—"}</td>

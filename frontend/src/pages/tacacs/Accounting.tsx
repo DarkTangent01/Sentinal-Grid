@@ -94,7 +94,7 @@ export function Sessions() {
             <td>{x.username}</td><td className="text-xs">{x.device_name || x.device_address}<div className="text-muted">{x.vendor} {x.site}</div></td>
             <td className="text-xs">{x.port}<div className="text-muted">{x.remote}</div></td><td className="num">{x.priv_lvl ?? "—"}</td>
             <td className="num">{x.elapsed_s == null ? "—" : x.elapsed_s < 60 ? `${x.elapsed_s} s` : `${Math.round(x.elapsed_s / 60)} min`}</td><td className="num">{x.commands.length}</td></tr>
-          {open === i && <tr><td colSpan={9} className="bg-slate-900/30">{!x.commands.length ? <span className="text-xs text-muted">No command accounting for this session.</span> :
+          {open === i && <tr><td colSpan={9} className="bg-tile">{!x.commands.length ? <span className="text-xs text-muted">No command accounting for this session.</span> :
             <table className="tbl"><tbody>{x.commands.map((c: any, j: number) => <tr key={j}><td><Time v={c.ts} /></td><td className="font-mono text-xs">{c.cmd}</td><td className="text-xs">{c.cmd_category}</td></tr>)}</tbody></table>}</td></tr>}
         </Fragment>)}</tbody></table></TableWrap>)}
     {q.data && <Pager hasMore={q.data.items.length >= 50} limit={50} offset={offset} onChange={setOffset} />}

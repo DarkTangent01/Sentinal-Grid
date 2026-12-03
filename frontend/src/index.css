@@ -5,95 +5,119 @@
 @tailwind utilities;
 
 /* ---- Sentinel design tokens (docs/design-system.md) ----
-   RGB triplets so Tailwind opacity modifiers work. Night (default): true black and neutral graphite, no blue tint.
-   Day: white and neutral greys. Accents are restrained: primary actions are neutral (white on black / black on white);
-   the product accent (sky for Sentinel NMS, violet for Sentinel Grid, via <html data-product>) marks only selected
-   navigation, the product's own chart series and meaningful highlights. Status colours mean status, nothing else. */
+   RGB triplets so Tailwind opacity modifiers work.
+   Night (default): graphite / slate, never pure black; long-session comfort, restrained accents.
+   Day: cool-slate canvas, white surfaces, slate text; a serious enterprise light theme, not a white template.
+   Accents: primary actions are teal in both products (--solid-brand). The product accent (--accent, Tailwind "brand")
+   is teal for Sentinel Grid and indigo for Sentinel NMS (<html data-product>); it marks selected navigation, the
+   product mark and the product's own chart series. Status colours mean status, nothing else. */
 :root {
-  --bg: 9 9 9;                 /* #090909 application background */
-  --surface-2: 10 10 10;       /* #0A0A0A sidebar / header */
-  --surface: 17 17 17;         /* #111111 primary surface (cards) */
-  --surface-tile: 22 22 22;    /* #161616 secondary surface (tiles inside a card, table hover) */
-  --surface-3: 28 28 28;       /* #1C1C1C elevated (menus, dialogs, tooltips) */
-  --surface-hover: 34 34 34;   /* #222222 */
-  --border: 41 41 41;          /* #292929 */
-  --border-strong: 56 56 56;   /* #383838 */
-  --text: 245 245 245;         /* #F5F5F5 */
-  --text-muted: 161 161 170;   /* #A1A1AA secondary */
-  --text-subtle: 113 113 122;  /* #71717A muted */
-  --text-disabled: 82 82 91;   /* #52525B */
-  --accent: 56 189 248;        /* #38BDF8 Sentinel NMS (selected navigation, own series, highlights only) */
-  --solid-brand: 245 245 245;  /* primary action: #F5F5F5 with #090909 text */
-  --solid-brand-hover: 212 212 216;
-  --solid-on: 9 9 9;
-  --focus: 212 212 216;
+  --bg: 17 24 39;              /* #111827 application background */
+  --surface-2: 12 18 31;       /* #0C121F sidebar / header (deeper graphite) */
+  --surface: 26 35 51;         /* #1A2333 cards */
+  --surface-tile: 33 44 63;    /* #212C3F tiles inside a card, table row hover */
+  --surface-3: 39 52 73;       /* #273449 elevated: menus, dialogs, tooltips */
+  --surface-hover: 43 57 80;   /* #2B3950 */
+  --chip: 44 58 81;            /* #2C3A51 pills, bar tracks */
+  --chip-strong: 61 77 102;    /* #3D4D66 */
+  --code: 13 20 34;            /* #0D1422 code / transcript blocks */
+  --border: 46 59 81;          /* #2E3B51 */
+  --border-strong: 66 82 108;  /* #42526C */
+  --text: 241 245 249;         /* #F1F5F9 primary */
+  --text-muted: 203 213 225;   /* #CBD5E1 secondary */
+  --text-subtle: 148 163 184;  /* #94A3B8 muted */
+  --text-disabled: 100 116 139;/* #64748B */
+  --accent: 45 212 191;        /* #2DD4BF Sentinel Grid product accent (teal) */
+  --accent-2: 129 140 248;     /* #818CF8 secondary accent (indigo) */
+  --solid-brand: 20 184 166;   /* #14B8A6 primary action, #042F2E text (6.6:1) */
+  --solid-brand-hover: 45 212 191;
+  --solid-on: 4 47 46;
+  --focus: 45 212 191;
+  --nav: 12 18 31;
+  --nav-active: 33 44 63;
+  --nav-indicator: 45 212 191;
   --ok: 34 197 94;             /* #22C55E */
   --warn: 245 158 11;          /* #F59E0B */
   --bad: 239 68 68;            /* #EF4444 */
   --info: 56 189 248;          /* #38BDF8 */
-  --unknown: 113 113 122;      /* #71717A */
+  --unknown: 100 116 139;      /* #64748B */
   --sev-critical: 239 68 68;
   --sev-high: 249 115 22;
   --sev-medium: 245 158 11;
   --sev-low: 56 189 248;
-  --sev-info: 113 113 122;
-  --shadow: 0 0 0;
-  --scrim: 0 0 0;
+  --sev-info: 100 116 139;
+  --shadow: 2 6 23;
+  --shadow-card: 0.35;
+  --scrim: 2 6 23;
   --sidebar-w: 15rem;
-  --chart-primary: 56 189 248;
-  --chart-text: 113 113 122;
-  --chart-strong: 245 245 245;
-  --chart-axis: 41 41 41;
-  --chart-split: 28 28 28;
-  --chart-tooltip: 28 28 28;
+  --chart-primary: 45 212 191;
+  --chart-text: 148 163 184;
+  --chart-strong: 241 245 249;
+  --chart-axis: 46 59 81;
+  --chart-split: 36 47 66;
+  --chart-tooltip: 39 52 73;
   color-scheme: dark;
 }
-:root[data-product="grid"] { --accent: 167 139 250; --chart-primary: 167 139 250; }   /* #A78BFA Sentinel Grid */
+/* Sentinel NMS: indigo product accent (teal stays the action colour) */
+:root[data-product="nms"] { --accent: 129 140 248; --chart-primary: 129 140 248; --nav-indicator: 129 140 248; }
 
 :root.light {
-  --bg: 255 255 255;
-  --surface-2: 250 250 250;    /* #FAFAFA sidebar / header */
-  --surface: 255 255 255;
-  --surface-tile: 250 250 250;
+  --bg: 241 244 248;           /* #F1F4F8 cool-slate canvas */
+  --surface-2: 255 255 255;    /* sidebar / header */
+  --surface: 255 255 255;      /* cards */
+  --surface-tile: 247 249 251; /* #F7F9FB */
   --surface-3: 255 255 255;
-  --surface-hover: 244 244 245;
-  --border: 228 228 231;       /* #E4E4E7 */
-  --border-strong: 212 212 216;
-  --text: 9 9 11;
-  --text-muted: 82 82 91;      /* #52525B */
-  --text-subtle: 113 113 122;
-  --text-disabled: 161 161 170;
-  --accent: 2 132 199;         /* #0284C7 */
-  --solid-brand: 9 9 11;       /* primary action: black with white text */
-  --solid-brand-hover: 39 39 42;
+  --surface-hover: 238 242 246;/* #EEF2F6 */
+  --chip: 232 237 243;         /* #E8EDF3 */
+  --chip-strong: 214 222 232;  /* #D6DEE8 */
+  --code: 246 248 251;         /* #F6F8FB */
+  --border: 222 228 236;       /* #DEE4EC */
+  --border-strong: 200 209 221;/* #C8D1DD */
+  --text: 15 23 42;            /* #0F172A */
+  --text-muted: 51 65 85;      /* #334155 secondary */
+  --text-subtle: 92 106 127;   /* #5C6A7F muted (5.4:1 on white) */
+  --text-disabled: 148 163 184;
+  --accent: 15 118 110;        /* #0F766E */
+  --accent-2: 79 70 229;       /* #4F46E5 */
+  --solid-brand: 15 118 110;   /* #0F766E primary action, white text (5.5:1) */
+  --solid-brand-hover: 17 94 89;
   --solid-on: 255 255 255;
-  --focus: 63 63 70;
+  --focus: 13 148 136;
+  --nav: 255 255 255;
+  --nav-active: 236 247 245;   /* teal-tinted selection */
+  --nav-indicator: 13 148 136;
   --ok: 21 128 61;
   --warn: 180 83 9;
   --bad: 185 28 28;
   --info: 3 105 161;
-  --unknown: 113 113 122;
+  --unknown: 100 116 139;
   --sev-critical: 220 38 38;
   --sev-high: 234 88 12;
   --sev-medium: 217 119 6;
   --sev-low: 2 132 199;
-  --sev-info: 113 113 122;
-  --shadow: 9 9 11;
-  --scrim: 9 9 11;
-  --chart-primary: 2 132 199;
-  --chart-text: 113 113 122;
-  --chart-strong: 9 9 11;
-  --chart-axis: 228 228 231;
-  --chart-split: 244 244 245;
+  --sev-info: 100 116 139;
+  --shadow: 15 23 42;
+  --shadow-card: 0.06;
+  --scrim: 15 23 42;
+  --chart-primary: 13 148 136;
+  --chart-text: 92 106 127;
+  --chart-strong: 15 23 42;
+  --chart-axis: 222 228 236;
+  --chart-split: 238 242 246;
   --chart-tooltip: 255 255 255;
   color-scheme: light;
 }
-:root.light[data-product="grid"] { --accent: 124 58 237; --chart-primary: 124 58 237; }
+:root.light[data-product="nms"] { --accent: 79 70 229; --chart-primary: 79 70 229; --nav-indicator: 79 70 229; --nav-active: 238 240 253; }
+
+/* restrained theme cross-fade: only colour properties, only while switching (html.theme-switching set for ~200 ms) */
+html.theme-switching, html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after {
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, fill .18s ease !important;
+}
 
 @layer base {
   html { font-feature-settings: "cv02", "cv03", "cv04", "cv11"; }
   body { @apply bg-bg text-slate-200 antialiased font-sans; font-size: 13px; line-height: 1.5; }
-  ::selection { background: rgb(var(--text-muted) / 0.3); }
+  ::selection { background: rgb(var(--solid-brand) / 0.3); }
   :focus-visible { outline: 1.5px solid rgb(var(--focus)); outline-offset: 2px; border-radius: 4px; }
   h1, h2, h3 { letter-spacing: -0.01em; }
   code, kbd, samp, pre, .font-mono { font-feature-settings: normal; }
@@ -111,8 +135,8 @@
 
   /* ---- cards: subtle surface, one border, no shadow. A card inside a card becomes a flat tile (no second border),
      so sections that group KPI cards do not draw boxes inside boxes. ---- */
-  .card { @apply bg-panel border border-line rounded-card min-w-0 flex flex-col; }
-  .card .card { @apply border-transparent bg-[rgb(var(--surface-tile))]; }
+  .card { @apply bg-panel border border-line rounded-card shadow-card min-w-0 flex flex-col; }
+  .card .card { @apply border-transparent shadow-none bg-tile; }
   .card-h { @apply px-4 py-2.5 border-b border-line text-[13px] font-semibold text-slate-100 flex flex-wrap items-center justify-between gap-2 min-w-0; }
   .card-b { @apply p-4 min-w-0 flex-1; }
   .card-interactive { @apply transition-colors duration-100 hover:border-line-strong; }
@@ -120,11 +144,14 @@
   .grid-cards { @apply grid gap-3 min-w-0 items-start; }
   .grid-cards > * { min-width: 0; }
   .kpi-grid { @apply grid gap-2.5; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
+  /* KPI state: a 2px top rule in the status colour (plus the dot with its text equivalent) */
+  .kpi.kpi-ok::before, .kpi.kpi-warn::before, .kpi.kpi-bad::before { content: ""; @apply absolute inset-x-0 top-0 h-[2px]; }
+  .kpi.kpi-ok::before { @apply bg-ok/70; } .kpi.kpi-warn::before { @apply bg-warn; } .kpi.kpi-bad::before { @apply bg-bad; }
 
   /* ---- buttons: default = secondary (transparent + border); primary = neutral solid; ghost; danger ---- */
   .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium border border-line bg-transparent text-slate-200
                  hover:bg-hover hover:border-line-strong disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap transition-colors duration-100; }
-  .btn-primary { @apply bg-solid-brand border-solid-brand text-solid-on hover:bg-solid-brand-hover hover:border-solid-brand-hover; }
+  .btn-primary { @apply bg-solid-brand border-solid-brand text-solid-on font-semibold hover:bg-solid-brand-hover hover:border-solid-brand-hover; }
   .btn-ghost { @apply bg-transparent border-transparent text-slate-400 hover:text-slate-100 hover:bg-hover hover:border-transparent; }
   .btn-danger { @apply bg-transparent border-red-500/40 text-red-400 hover:bg-red-500/10; }
   .btn-icon { @apply px-1.5 py-1.5; }
@@ -133,8 +160,8 @@
   /* ---- forms ---- */
   .input { @apply bg-transparent border border-line rounded-md px-2.5 py-1.5 text-[13px] text-slate-100 focus:outline-none focus:border-line-strong focus:bg-panel
                    placeholder:text-subtle min-w-0 max-w-full transition-colors duration-100 disabled:opacity-60; }
-  select.input { @apply pr-7 bg-bg; }
-  input[type="checkbox"], input[type="radio"] { accent-color: rgb(var(--text)); }
+  select.input { @apply bg-panel; }
+  input[type="checkbox"], input[type="radio"] { accent-color: rgb(var(--solid-brand)); }
   .label { @apply block text-xs font-medium text-muted mb-1; }
   .help { @apply text-2xs text-subtle mt-1; }
   .field-error { @apply text-2xs text-red-400 mt-1; }
@@ -142,12 +169,13 @@
   /* ---- tables: dense operational grids ---- */
   .tbl-wrap { @apply w-full overflow-x-auto; }
   .tbl { @apply w-full text-[12.5px] border-collapse; }
-  .tbl th { @apply text-left text-xs font-medium text-subtle px-3 py-2 border-b border-line whitespace-nowrap align-bottom bg-panel; }
+  .tbl th { @apply text-left text-[11.5px] font-semibold text-subtle px-3 py-2 border-b border-line whitespace-nowrap align-bottom bg-panel sticky top-0 z-[1]; }
   .tbl td { @apply px-3 py-[5px] border-b border-line/70 align-top; }
   .tbl td.num, .tbl th.num { @apply text-right tabular-nums whitespace-nowrap; }
   .tbl td.nowrap { @apply whitespace-nowrap; }
   @media (max-width: 639px) { .tbl td:not(.cell-wrap) { white-space: nowrap; } }
-  .tbl tbody tr:hover { @apply bg-[rgb(var(--surface-tile))]; }
+  .tbl tbody tr:hover { @apply bg-tile; }
+  .tbl tbody tr[aria-selected="true"] { @apply bg-nav-active; }
   .tbl tbody tr:last-child td { @apply border-b-0; }
   .tbl tbody tr[tabindex] { @apply cursor-pointer; }
   .tbl tbody tr[tabindex]:focus-visible { outline-offset: -2px; }
@@ -156,8 +184,8 @@
   .mono { @apply font-mono text-[12px] tabular-nums; }
 
   /* links are neutral: underline marks them, colour does not */
-  .link { @apply text-slate-100 underline decoration-slate-600 underline-offset-2 hover:decoration-slate-300 cursor-pointer bg-transparent p-0 border-0 text-left; }
-  .pill { @apply inline-flex items-center gap-1 rounded px-1.5 py-px text-2xs font-medium whitespace-nowrap bg-slate-800/70 text-slate-300; }
+  .link { @apply text-slate-100 underline decoration-line-strong underline-offset-2 hover:decoration-[rgb(var(--solid-brand))] cursor-pointer bg-transparent p-0 border-0 text-left; }
+  .pill { @apply inline-flex items-center gap-1 rounded px-1.5 py-px text-2xs font-medium whitespace-nowrap bg-chip text-slate-300; }
   /* severity: coloured word with a dot, no tinted box */
   .sev-critical, .sev-high, .sev-medium, .sev-low, .sev-informational { @apply !bg-transparent !px-0 uppercase tracking-wide text-[10.5px] font-semibold
     before:content-[''] before:h-1.5 before:w-1.5 before:rounded-full before:mr-0.5; }
@@ -166,6 +194,14 @@
   .sev-medium { @apply text-amber-400 before:bg-sev-medium; }
   .sev-low { @apply text-sky-400 before:bg-sev-low; }
   .sev-informational { @apply text-slate-400 before:bg-sev-info; }
+
+  /* ---- dropdown menus (product switcher and any custom popover list) ---- */
+  .menu { @apply rounded-lg border border-line bg-elevated shadow-pop p-1 animate-pop-in max-h-[70vh] overflow-auto; }
+  .menu-label { @apply px-2 pt-1.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-subtle; }
+  .menu-item { @apply w-full flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] text-slate-300 transition-colors duration-100
+                      hover:bg-hover hover:text-slate-100 focus-visible:outline-none focus-visible:bg-hover focus-visible:text-slate-100; }
+  .menu-item[aria-checked="true"] { @apply bg-nav-active text-slate-100; }
+  .menu-sep { @apply my-1 border-t border-line; }
 
   .dot { @apply inline-block h-1.5 w-1.5 rounded-full shrink-0; }
   .dot-ok { @apply bg-ok; } .dot-warn { @apply bg-warn; } .dot-bad { @apply bg-bad; } .dot-info { @apply bg-info; } .dot-unknown { background: rgb(var(--unknown)); }
@@ -187,10 +223,59 @@
 }
 
 html, body, #root { height: 100%; }
-::-webkit-scrollbar { width: 8px; height: 8px; }
+/* ---- scrollbars: slim, theme-coloured, no arrows. Thumb = --chip-strong on a transparent track; it darkens / lightens
+   on hover and while dragged. WebKit / Blink use the pseudo-elements (a 2 px transparent border keeps the thumb
+   floating); Firefox uses the standard properties (Chromium would let those override the pseudo-elements, so they are
+   scoped to browsers without ::-webkit-scrollbar). ---- */
+:root { --sb-thumb: var(--chip-strong); --sb-thumb-hover: var(--text-disabled); --sb-track: var(--surface-tile); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 6px; border: 2px solid rgb(var(--bg)); }
-::-webkit-scrollbar-thumb:hover { background: rgb(var(--border-strong)); }
+::-webkit-scrollbar-thumb { background-color: rgb(var(--sb-thumb)); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box;
+                            min-height: 32px; min-width: 32px; }
+::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--sb-thumb-hover)); }
+::-webkit-scrollbar-thumb:active { background-color: rgb(var(--text-subtle)); }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* the page's main scroller shows a faint track so the bar reads as part of the layout */
+#main::-webkit-scrollbar-track { background-color: rgb(var(--sb-track) / 0.6); }
+/* narrow, quieter bars inside the sidebar, menus, dialogs and code blocks */
+#sidebar ::-webkit-scrollbar, [role="menu"]::-webkit-scrollbar, [role="dialog"] ::-webkit-scrollbar, pre::-webkit-scrollbar { width: 6px; height: 6px; }
+#sidebar ::-webkit-scrollbar-thumb { background-color: transparent; }
+#sidebar :hover::-webkit-scrollbar-thumb { background-color: rgb(var(--sb-thumb)); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--sb-thumb)) transparent; }
+  #main { scrollbar-color: rgb(var(--sb-thumb)) rgb(var(--sb-track) / 0.6); }
+}
+
+/* ---- dropdowns: native <select> in the theme. Own chevron (two token-coloured gradients, so it follows the theme
+   without an image), the open list uses the elevated surface where the platform allows styling options
+   (Windows / Linux; macOS draws its own menu in the page's color-scheme). ---- */
+select {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, rgb(var(--text-subtle)) 50%), linear-gradient(135deg, rgb(var(--text-subtle)) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 8.5px) 50%;
+  background-size: 4.5px 4.5px, 4.5px 4.5px;
+  background-repeat: no-repeat;
+  padding-right: 1.875rem !important;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+select:hover:not(:disabled) { border-color: rgb(var(--border-strong)); }
+select:hover:not(:disabled), select:focus-visible {
+  background-image: linear-gradient(45deg, transparent 50%, rgb(var(--text)) 50%), linear-gradient(135deg, rgb(var(--text)) 50%, transparent 50%);
+}
+select:focus { border-color: rgb(var(--focus)); box-shadow: 0 0 0 3px rgb(var(--focus) / 0.18); outline: none; }
+select:disabled { cursor: not-allowed; opacity: 0.6; }
+select[multiple], select[size]:not([size="1"]) { background-image: none; padding-right: 0.625rem !important; }
+select option, select optgroup { background-color: rgb(var(--surface-3)); color: rgb(var(--text)); }
+select option:checked { background-color: rgb(var(--nav-active)); color: rgb(var(--text)); font-weight: 600; }
+select option:disabled { color: rgb(var(--text-disabled)); }
+select optgroup { color: rgb(var(--text-subtle)); font-weight: 600; }
+/* native date / time pickers and number spinners follow the theme too */
+input[type="date"], input[type="datetime-local"], input[type="time"], input[type="month"] { color-scheme: inherit; }
+::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }
+:root:not(.light) ::-webkit-calendar-picker-indicator { filter: invert(0.85); }
+::-webkit-calendar-picker-indicator:hover { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

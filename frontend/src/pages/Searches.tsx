@@ -48,7 +48,7 @@ export function Searches() {
         <Loading q={q} />
         {q.data && !q.data.length && <Empty text="No saved searches. Build a query in the Event Explorer and click Save." />}
         {!!q.data?.length && <TableWrap><table className="tbl"><thead><tr><th>Name</th><th className="w-full">Query</th><th>Range</th><th>Schedule</th><th>Owner</th><th>Last run</th><th className="num">Matches</th><th /></tr></thead>
-          <tbody>{q.data.map((s) => <tr key={s.id}><td>{s.name}{!s.shared && <span className="pill bg-slate-800 text-slate-400 ml-1">private</span>}</td>
+          <tbody>{q.data.map((s) => <tr key={s.id}><td>{s.name}{!s.shared && <span className="pill bg-chip text-slate-400 ml-1">private</span>}</td>
             <td className="font-mono text-xs cell-wrap">{s.query || "(all events)"}</td><td className="text-xs">{s.range}</td>
             <td className="text-xs">{s.schedule === "none" ? "—" : `${s.schedule}, ≥${fmtNum(s.threshold)} → ${s.severity}`}</td><td className="text-xs">{s.owner}</td>
             <td><Time v={s.last_run} /></td><td className="num">{counts[s.id] ?? (s.last_count != null ? fmtNum(s.last_count) : "—")}</td>

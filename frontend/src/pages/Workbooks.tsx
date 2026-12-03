@@ -38,7 +38,7 @@ export function Workbooks() {
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-semibold text-slate-100 truncate">{b.name}</span>
               {b.template && <span className="pill text-slate-300">template</span>}
-              {!b.shared && <span className="pill bg-slate-800 text-slate-400">private</span>}
+              {!b.shared && <span className="pill bg-chip text-slate-400">private</span>}
             </div>
             <div className="text-xs text-muted mt-1 line-clamp-2 min-h-[2rem]">{b.description || "—"}</div>
             <div className="text-2xs text-muted mt-2">{b.panels.length} panel{b.panels.length === 1 ? "" : "s"} · {b.owner} · updated {fmtAgo(b.updated_at)}</div>
@@ -136,7 +136,7 @@ function PanelCard({ wb, p, range, editing, onEdit, onRemove, onUp, onDown }: { 
       <button className="btn px-2" aria-label="Move up" onClick={onUp}>↑</button><button className="btn px-2" aria-label="Move down" onClick={onDown}>↓</button>
       <button className="btn" onClick={onEdit}>Edit</button><button className="btn btn-danger" onClick={onRemove}>Remove</button></>
       : <button className="link text-xs" onClick={() => nav(`/search${qs({ q: p.query, viz: p.viz !== "auto" ? p.viz : undefined })}`)}>Open in Search</button>}>
-      {q.isLoading && <div className="h-40 animate-pulse bg-slate-800/30 rounded" />}
+      {q.isLoading && <div className="h-40 animate-pulse bg-chip rounded" />}
       {q.error && <div role="alert" className="text-xs text-red-400 font-mono whitespace-pre-wrap">{(q.error as Error).message}</div>}
       {q.data && <ResultView r={q.data} viz={p.viz} height={p.viz === "kpi" ? 80 : 240} maxH="max-h-80" />}
       {q.data?.truncated && <div className="text-2xs text-amber-300 mt-1">Result truncated — aggregate or add | head N.</div>}

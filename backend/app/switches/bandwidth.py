@@ -67,6 +67,11 @@ def source_for(t0: datetime, t1: datetime, ret: dict, now: datetime | None = Non
     return "hourly"
 
 
+def _n(v) -> int | None:
+    """A counter sum, or None when the device did not report it (never turned into 0)."""
+    return None if v is None else int(v)
+
+
 async def series(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) -> dict:
     src = source_for(t0, t1, ret)
     p = {"sid": sid, "ifx": ifx, "t0": t0, "t1": t1, "reset": RESET, "gap": GAP}
@@ -74,8 +79,14 @@ async def series(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) 
         b = bucket(t0, t1)
         rows = await ch.aquery(
             f"SELECT toStartOfInterval(ts, INTERVAL {b} SECOND) AS t, avg(rx_bps) AS rx, avg(tx_bps) AS tx, max(rx_bps) AS rx_max, max(tx_bps) AS tx_max, "
-            "max(rx_util) AS rx_util, max(tx_util) AS tx_util, sum(ifNull(in_errors, 0) + ifNull(out_errors, 0)) AS errors, "
-            "sum(ifNull(in_discards, 0) + ifNull(out_discards, 0)) AS discards, min(oper) AS oper_min, max(bitAnd(flags, {gap:UInt8})) AS gap "
+            "max(rx_util) AS rx_util, max(tx_util) AS tx_util, "
+            # an interval whose device never reported the counter stays NULL (a gap), never 0
+            "if(countIf(in_errors IS NOT NULL OR out_errors IS NOT NULL) > 0, sum(ifNull(in_errors, 0) + ifNull(out_errors, 0)), NULL) AS errors, "
+            "if(countIf(in_discards IS NOT NULL OR out_discards IS NOT NULL) > 0, sum(ifNull(in_discards, 0) + ifNull(out_discards, 0)), NULL) AS discards, "
+            "if(countIf(in_errors IS NOT NULL) > 0, sum(in_errors), NULL) AS p_in_errors, if(countIf(out_errors IS NOT NULL) > 0, sum(out_errors), NULL) AS p_out_errors, "
+            "if(countIf(in_discards IS NOT NULL) > 0, sum(in_discards), NULL) AS p_in_discards, "
+            "if(countIf(out_discards IS NOT NULL) > 0, sum(out_discards), NULL) AS p_out_discards, "
+            "min(oper) AS oper_min, max(bitAnd(flags, {gap:UInt8})) AS gap "
             "FROM switch_if_samples WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} AND ts >= {t0:DateTime64(3)} AND ts < {t1:DateTime64(3)} "
             "AND bitAnd(flags, {reset:UInt8}) = 0 GROUP BY t ORDER BY t", p)
     elif src == "5m":
@@ -84,6 +95,7 @@ async def series(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) 
             f"SELECT toStartOfInterval(bucket, INTERVAL {b} SECOND) AS t, if(sum(rated) > 0, sum(rx_bps_sum) / sum(rated), NULL) AS rx, "
             "if(sum(rated) > 0, sum(tx_bps_sum) / sum(rated), NULL) AS tx, max(rx_bps_max) AS rx_max, max(tx_bps_max) AS tx_max, "
             "max(rx_util_max) AS rx_util, max(tx_util_max) AS tx_util, sum(in_errors + out_errors) AS errors, sum(in_discards + out_discards) AS discards, "
+            "sum(in_errors) AS p_in_errors, sum(out_errors) AS p_out_errors, sum(in_discards) AS p_in_discards, sum(out_discards) AS p_out_discards, "
             "if(sum(down_samples) > 0, 0, 1) AS oper_min, 0 AS gap FROM switch_if_5m "
             "WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} AND bucket >= {t0:DateTime64(3)} AND bucket < {t1:DateTime64(3)} "
             "GROUP BY t ORDER BY t", p)
@@ -93,11 +105,13 @@ async def series(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) 
             f"SELECT toStartOfInterval(hour, INTERVAL {b} SECOND) AS t, if(sum(rated) > 0, sum(rx_bps_sum) / sum(rated), NULL) AS rx, "
             "if(sum(rated) > 0, sum(tx_bps_sum) / sum(rated), NULL) AS tx, if(sum(rated) > 0, max(rx_bps_max), NULL) AS rx_max, "
             "if(sum(rated) > 0, max(tx_bps_max), NULL) AS tx_max, max(rx_util_max) AS rx_util, max(tx_util_max) AS tx_util, "
-            "sum(in_errors + out_errors) AS errors, sum(in_discards + out_discards) AS discards, if(sum(down_samples) > 0, 0, 1) AS oper_min, 0 AS gap "
+            "sum(in_errors + out_errors) AS errors, sum(in_discards + out_discards) AS discards, sum(in_errors) AS p_in_errors, sum(out_errors) AS p_out_errors, "
+            "sum(in_discards) AS p_in_discards, sum(out_discards) AS p_out_discards, if(sum(down_samples) > 0, 0, 1) AS oper_min, 0 AS gap "
             "FROM switch_if_hourly WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} AND hour >= toStartOfHour({t0:DateTime64(3)}) "
             "AND hour < {t1:DateTime64(3)} GROUP BY t ORDER BY t", p)
     pts = [{"t": _iso(r["t"]), "rx_bps": _f(r["rx"]), "tx_bps": _f(r["tx"]), "rx_bps_max": _f(r["rx_max"]), "tx_bps_max": _f(r["tx_max"]),
-            "rx_util": _f(r["rx_util"]), "tx_util": _f(r["tx_util"]), "errors": int(r["errors"] or 0), "discards": int(r["discards"] or 0),
+            "rx_util": _f(r["rx_util"]), "tx_util": _f(r["tx_util"]), "errors": _n(r["errors"]), "discards": _n(r["discards"]),
+            "in_errors": _n(r["p_in_errors"]), "out_errors": _n(r["p_out_errors"]), "in_discards": _n(r["p_in_discards"]), "out_discards": _n(r["p_out_discards"]),
             "down": int(r["oper_min"] or 0) == 0, "gap": bool(r["gap"])} for r in rows]
     return {"source": src, "bucket_seconds": b, "points": pts, "start": t0.isoformat(), "end": t1.isoformat()}
 
@@ -114,7 +128,8 @@ async def stats(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) -
             "min(tx_bps) AS o_tx_min, avg(tx_bps) AS o_tx_avg, max(tx_bps) AS o_tx_max, sum(ifNull(rx_bps, 0) * interval_s) / 8 AS o_rx_bytes, "
             "sum(ifNull(tx_bps, 0) * interval_s) / 8 AS o_tx_bytes, max(rx_util) AS o_rx_util_max, max(tx_util) AS o_tx_util_max, "
             "sum(ifNull(in_errors, 0)) AS o_in_errors, sum(ifNull(out_errors, 0)) AS o_out_errors, sum(ifNull(in_discards, 0)) AS o_in_discards, "
-            "sum(ifNull(out_discards, 0)) AS o_out_discards FROM switch_if_samples WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} "
+            "sum(ifNull(out_discards, 0)) AS o_out_discards, countIf(in_errors IS NOT NULL) AS o_n_in_errors, countIf(out_errors IS NOT NULL) AS o_n_out_errors, "
+            "countIf(in_discards IS NOT NULL) AS o_n_in_discards, countIf(out_discards IS NOT NULL) AS o_n_out_discards FROM switch_if_samples WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} "
             "AND ts >= {t0:DateTime64(3)} AND ts < {t1:DateTime64(3)} AND bitAnd(flags, {reset:UInt8}) = 0", p))[0]
         bytes_basis = "exact (rate × interval of every valid sample)"
     else:
@@ -149,9 +164,17 @@ async def stats(ch, sid: int, ifx: int, t0: datetime, t1: datetime, ret: dict) -
                    "bytes": _f(r["o_rx_bytes"], 0) if rated else None, "util_max": _f(r["o_rx_util_max"])},
             "tx": {"min": d("o_tx_min"), "avg": d("o_tx_avg"), "max": d("o_tx_max"), "p95": _f(q[0]["tx_p95"]) if q and rated else None,
                    "bytes": _f(r["o_tx_bytes"], 0) if rated else None, "util_max": _f(r["o_tx_util_max"])},
-            "errors": {"in": int(r["o_in_errors"] or 0), "out": int(r["o_out_errors"] or 0)},
-            "discards": {"in": int(r["o_in_discards"] or 0), "out": int(r["o_out_discards"] or 0)},
+            "errors": {"in": _counted(r, "in_errors"), "out": _counted(r, "out_errors")},
+            "discards": {"in": _counted(r, "in_discards"), "out": _counted(r, "out_discards")},
             "p95_basis": "5-minute averages" if p95_table == "5m" else "hourly averages", "bytes_basis": bytes_basis}
+
+
+def _counted(r: dict, k: str) -> int | None:
+    """Raw samples carry a count of reported values: none reported means unknown (None), not 0. Rollups store sums
+    only, so they report what they have."""
+    if f"o_n_{k}" in r and not int(r[f"o_n_{k}"] or 0):
+        return None
+    return int(r[f"o_{k}"] or 0)
 
 
 def compare_window(kind: str, t0: datetime, t1: datetime) -> tuple[datetime, datetime] | None:

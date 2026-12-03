@@ -12,7 +12,7 @@ export function useWanMeta() {
 /** One palette for target / circuit state on every WAN page (live table, circuits, overview, history). */
 const STATE: Record<string, [string, string]> = {
   up: ["bg-emerald-400", "Up"], down: ["bg-red-500", "Down"], degraded: ["bg-amber-400", "Degraded"],
-  unknown: ["bg-slate-500", "Unknown"], paused: ["bg-slate-700 ring-1 ring-slate-500", "Paused"], disabled: ["bg-slate-700", "Paused"],
+  unknown: ["bg-slate-500", "Unknown"], paused: ["bg-chip-strong ring-1 ring-slate-500", "Paused"], disabled: ["bg-chip-strong", "Paused"],
 };
 
 export function StateDot({ s }: { s: string }) {

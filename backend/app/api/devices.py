@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.ch import ClickHouse
 from ..db.models import MonitoringTemplate, Switch, SwitchCredential, SwitchInterface, SwitchNetwork, User
 from ..db.pg import get_session
-from ..products import site_allowed
+from ..products import site_scope
 from ..switches import bandwidth as B
 from ..switches import poller as P
 from ..switches import templates as T
@@ -455,94 +455,232 @@ async def patch_interface(sid: int, ifx: int, body: IfacePatch, request: Request
     return {"monitored": r.monitored, "thresholds": r.thresholds or {}}
 
 
-# ------------------------------------------------------------------ global interface view (all devices)
-QUICK = r"^(down|high_util|errors|discards|unmonitored|no_data|changed)$"
+# ------------------------------------------------------------------ interface monitoring (global and per device)
+# Every query below filters in the database: device scope (site, vendor, type, device id), interface filters, sort and
+# paging. Interfaces are identified by (switch_id, ifindex) — ifIndex is only unique within its device.
+QUICK = r"^(down|admin_down|high_util|errors|discards|unmonitored|no_data|changed|attention)$"
+NO_DATA_AFTER = timedelta(minutes=15)
 
 
-@router.get("/interfaces")
-async def interfaces(q: str | None = Query(None, max_length=128), site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[]),
-                     vendor: list[str] = Query(default=[]), device_type: list[str] = Query(default=[]),
-                     layer: str | None = Query(None, pattern=r"^(physical|logical)$"), oper: str | None = Query(None, pattern=r"^(up|down)$"),
-                     quick: str | None = Query(None, pattern=QUICK), min_util: float | None = Query(None, ge=0, le=100),
-                     min_speed_mbps: int | None = Query(None, ge=0), vlan: int | None = Query(None, ge=1, le=4094), lag: bool | None = None,
-                     sort: str = Query("util", pattern=r"^(util|errors|discards|name|traffic|speed|device|changed)$"),
-                     desc: bool = True, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
-                     user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    st, sws = await _iface_query(s, user, q=q, site=site, device_id=device_id, vendor=vendor, device_type=device_type, layer=layer, oper=oper,
-                                 quick=quick, min_util=min_util, min_speed_mbps=min_speed_mbps, vlan=vlan, lag=lag)
+def _device_conds(user: User, *, site=(), device_id=(), vendor=(), device_type=()) -> list:
+    """Device filters as SQL conditions on Switch, including the caller's site scope (out-of-scope devices are absent)."""
+    conds = []
+    scope = site_scope(user)
+    if scope is not None:
+        conds.append(func.lower(func.trim(Switch.site)).in_(scope))
+    if site:
+        conds.append(Switch.site.in_(list(site)))
+    if device_id:
+        conds.append(Switch.id.in_(list(device_id)))
+    if vendor:
+        conds.append(Switch.vendor.in_(list(vendor)))
+    if device_type:
+        conds.append(Switch.device_type.in_(list(device_type)))
+    return conds
+
+
+def _errs():
     I = SwitchInterface  # noqa: E741
-    total = (await s.execute(select(func.count()).select_from(st.subquery()))).scalar_one()
+    return func.coalesce(I.in_errors_delta, 0) + func.coalesce(I.out_errors_delta, 0) + func.coalesce(I.crc_delta, 0)
+
+
+def _quick_cond(quick: str | None, now: datetime):
+    I = SwitchInterface  # noqa: E741
     rx, tx = func.coalesce(I.rx_util, 0), func.coalesce(I.tx_util, 0)
-    errs = func.coalesce(I.in_errors_delta, 0) + func.coalesce(I.out_errors_delta, 0) + func.coalesce(I.crc_delta, 0)
-    key = {"util": case((rx >= tx, rx), else_=tx), "errors": errs, "discards": func.coalesce(I.discards_delta, 0),
-           "traffic": func.coalesce(I.rx_bps, 0) + func.coalesce(I.tx_bps, 0), "speed": func.coalesce(I.speed_bps, 0),
-           "name": I.name, "device": Switch.name, "changed": func.coalesce(I.last_change_at, datetime(1970, 1, 1, tzinfo=timezone.utc))}[sort]
-    st = st.join(Switch, Switch.id == I.switch_id)
-    rows = (await s.execute(st.order_by(key.desc() if desc else key.asc(), I.switch_id, I.ifindex).limit(limit).offset(offset))).scalars().all()
-    return {"total": total, "items": [{**_ifrow(r, sws[r.switch_id]), "device_type": sws[r.switch_id].device_type, "monitored": r.monitored,
-                                       "thresholds": r.thresholds or {}} for r in rows]}
+    high = T.UTIL_DEFAULTS["util_high_pct"]
+    return {
+        "down": (I.admin == "up") & (I.oper != "up"),
+        "admin_down": I.admin == "down",
+        "high_util": or_(rx >= high, tx >= high),
+        "errors": _errs() > 0,
+        "discards": func.coalesce(I.discards_delta, 0) > 0,
+        "attention": or_(_errs() > 0, rx >= high, tx >= high),
+        "unmonitored": I.monitored.is_(False),
+        "no_data": or_(I.last_sample_at.is_(None), I.last_sample_at < now - NO_DATA_AFTER),
+        "changed": I.last_change_at >= now - timedelta(hours=24),
+    }.get(quick or "")
 
 
-async def _iface_query(s: AsyncSession, user: User, *, q, site, device_id, vendor, device_type, layer, oper, quick, min_util, min_speed_mbps, vlan, lag):
-    sws = {x.id: x for x in (await s.execute(select(Switch))).scalars()
-           if site_allowed(user, x.site) and (not site or x.site in site) and (not device_id or x.id in device_id)
-           and (not vendor or x.vendor in vendor) and (not device_type or x.device_type in device_type)}
+def _iface_query(user: User, *, q=None, site=(), device_id=(), vendor=(), device_type=(), layer=None, kind=None, oper=None, admin=None,
+                 quick=None, min_util=None, min_speed_mbps=None, vlan=None, lag=None):
+    """select(SwitchInterface, Switch) for present interfaces of in-scope devices, every filter in SQL."""
     I = SwitchInterface  # noqa: E741
-    st = select(I).where(I.switch_id.in_(list(sws) or [0]), I.present.is_(True))
+    st = select(I, Switch).join(Switch, Switch.id == I.switch_id).where(I.present.is_(True),
+                                                                        *_device_conds(user, site=site, device_id=device_id, vendor=vendor, device_type=device_type))
     if layer == "physical":
         st = st.where(I.kind == "physical")
     elif layer == "logical":
         st = st.where(I.kind != "physical")
+    if kind:
+        st = st.where(I.kind == kind)
     if oper == "up":
         st = st.where(I.oper == "up")
     elif oper == "down":
         st = st.where(I.oper != "up")
+    if admin:
+        st = st.where(I.admin == admin)
     if lag is True:
         st = st.where(or_(I.kind == "lag", I.lag_ifindex.isnot(None)))
     if vlan:
         st = st.where(or_(I.access_vlan == vlan, I.native_vlan == vlan))
     if q:
         like = f"%{q}%"
-        st = st.where(or_(I.name.ilike(like), I.alias.ilike(like), I.descr.ilike(like)))
+        st = st.where(or_(I.name.ilike(like), I.alias.ilike(like), I.descr.ilike(like), Switch.name.ilike(like), Switch.address.ilike(like)))
     rx, tx = func.coalesce(I.rx_util, 0), func.coalesce(I.tx_util, 0)
     if min_util is not None:
         st = st.where(or_(rx >= min_util, tx >= min_util))
     if min_speed_mbps:
         st = st.where(I.speed_bps >= min_speed_mbps * 1_000_000)
+    c = _quick_cond(quick, datetime.now(timezone.utc))
+    if c is not None:
+        st = st.where(c)
+    return st
+
+
+def _dev(sw: Switch) -> dict:
+    return {"id": sw.id, "name": sw.name, "address": sw.address, "vendor": sw.vendor, "model": sw.model, "product_line": sw.product_line,
+            "device_type": sw.device_type, "site": sw.site, "state": sw.state, "monitoring": sw.monitoring,
+            "last_poll_at": iso(sw.last_poll_at), "last_success_at": iso(sw.last_success_at), "poll_interval_seconds": sw.poll_interval_seconds}
+
+
+def _item(r: SwitchInterface, sw: Switch) -> dict:
+    return {**_ifrow(r, sw), "device_type": sw.device_type, "device_address": sw.address, "device_vendor": sw.vendor, "device_state": sw.state}
+
+
+IFACE_SORT = r"^(util|errors|discards|name|traffic|speed|device|changed|ifindex|last_poll|oper|admin)$"
+
+
+@router.get("/interfaces")
+async def interfaces(q: str | None = Query(None, max_length=128), site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[], max_length=500),
+                     vendor: list[str] = Query(default=[]), device_type: list[str] = Query(default=[]),
+                     layer: str | None = Query(None, pattern=r"^(physical|logical)$"), kind: str | None = Query(None, pattern=r"^(physical|lag|svi|virtual)$"),
+                     oper: str | None = Query(None, pattern=r"^(up|down)$"), admin: str | None = Query(None, pattern=r"^(up|down|testing)$"),
+                     quick: str | None = Query(None, pattern=QUICK), min_util: float | None = Query(None, ge=0, le=100),
+                     min_speed_mbps: int | None = Query(None, ge=0), vlan: int | None = Query(None, ge=1, le=4094), lag: bool | None = None,
+                     sort: str = Query("util", pattern=IFACE_SORT), desc: bool = True, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                     user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    """Interface inventory. Global mode: no device_id (every in-scope device, the device is a column). Device mode:
+    one device_id — only that device's interfaces, and `device` describes it (404 if it does not exist or is out of
+    scope, so a stale selection never shows another device's ports)."""
+    device = None
+    if len(device_id) == 1:
+        device = _dev(await _get(s, device_id[0], user))
+    st = _iface_query(user, q=q, site=site, device_id=device_id, vendor=vendor, device_type=device_type, layer=layer, kind=kind, oper=oper, admin=admin,
+                      quick=quick, min_util=min_util, min_speed_mbps=min_speed_mbps, vlan=vlan, lag=lag)
+    I = SwitchInterface  # noqa: E741
+    total = (await s.execute(select(func.count()).select_from(st.with_only_columns(I.id).subquery()))).scalar_one()
+    rx, tx = func.coalesce(I.rx_util, 0), func.coalesce(I.tx_util, 0)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    key = {"util": case((rx >= tx, rx), else_=tx), "errors": _errs(), "discards": func.coalesce(I.discards_delta, 0),
+           "traffic": func.coalesce(I.rx_bps, 0) + func.coalesce(I.tx_bps, 0), "speed": func.coalesce(I.speed_bps, 0),
+           "name": I.name, "device": Switch.name, "changed": func.coalesce(I.last_change_at, epoch), "ifindex": I.ifindex,
+           "last_poll": func.coalesce(I.last_sample_at, epoch), "oper": I.oper, "admin": I.admin}[sort]
+    rows = (await s.execute(st.order_by(key.desc() if desc else key.asc(), I.switch_id, I.ifindex).limit(limit).offset(offset))).all()
+    return {"total": total, "limit": limit, "offset": offset, "device": device, "items": [_item(r, sw) for r, sw in rows]}
+
+
+@router.get("/interfaces/summary")
+async def interfaces_summary(site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[], max_length=500),
+                             vendor: list[str] = Query(default=[]), device_type: list[str] = Query(default=[]),
+                             user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    """Counts from the latest collected state, in two aggregate queries (devices, interfaces). `no_data` = no valid
+    sample in the last 15 minutes; `attention` = errors in the last interval or utilisation at or above the high level."""
+    conds = _device_conds(user, site=site, device_id=device_id, vendor=vendor, device_type=device_type)
+    one = lambda c: func.sum(case((c, 1), else_=0))  # noqa: E731
+    d = (await s.execute(select(func.count(Switch.id), one(Switch.monitoring == "active"), one(Switch.state == "up"),
+                                one(Switch.state != "up")).where(*conds))).one()
+    I = SwitchInterface  # noqa: E741
     now = datetime.now(timezone.utc)
-    if quick == "down":
-        st = st.where(I.admin == "up", I.oper != "up")
-    elif quick == "high_util":
-        st = st.where(or_(rx >= T.UTIL_DEFAULTS["util_high_pct"], tx >= T.UTIL_DEFAULTS["util_high_pct"]))
-    elif quick == "errors":
-        st = st.where(func.coalesce(I.in_errors_delta, 0) + func.coalesce(I.out_errors_delta, 0) + func.coalesce(I.crc_delta, 0) > 0)
-    elif quick == "discards":
-        st = st.where(func.coalesce(I.discards_delta, 0) > 0)
-    elif quick == "unmonitored":
-        st = st.where(I.monitored.is_(False))
-    elif quick == "no_data":
-        st = st.where(or_(I.last_sample_at.is_(None), I.last_sample_at < now - timedelta(minutes=15)))
-    elif quick == "changed":
-        st = st.where(I.last_change_at >= now - timedelta(hours=24))
-    return st, sws
+    qc = lambda k: _quick_cond(k, now)  # noqa: E731
+    i = (await s.execute(select(func.count(I.id), one(I.oper == "up"), one(qc("down")), one(qc("admin_down")), one(qc("errors")), one(qc("high_util")),
+                                one(qc("attention")), one(qc("no_data")), one(I.kind == "physical"), one(qc("discards")))
+                         .join(Switch, Switch.id == I.switch_id).where(I.present.is_(True), *conds))).one()
+    n = lambda v: int(v or 0)  # noqa: E731
+    return {"devices": {"total": n(d[0]), "monitored": n(d[1]), "up": n(d[2]), "not_up": n(d[3])},
+            "interfaces": {"total": n(i[0]), "up": n(i[1]), "down": n(i[2]), "admin_down": n(i[3]), "errors": n(i[4]), "high_util": n(i[5]),
+                           "attention": n(i[6]), "no_data": n(i[7]), "physical": n(i[8]), "discards": n(i[9])},
+            "high_util_pct": T.UTIL_DEFAULTS["util_high_pct"], "at": now.isoformat()}
+
+
+@router.get("/interfaces/devices")
+async def interface_devices(q: str | None = Query(None, max_length=128), vendor: list[str] = Query(default=[]), device_type: list[str] = Query(default=[]),
+                            site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[], max_length=500),
+                            limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                            user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    """Devices for the interface device selector: search by hostname, sysName or management IP; filter by vendor and
+    type. Interface counts come from one grouped subquery (no per-device query)."""
+    I = SwitchInterface  # noqa: E741
+    one = lambda c: func.sum(case((c, 1), else_=0))  # noqa: E731
+    agg = (select(I.switch_id.label("sid"), func.count(I.id).label("n"), one(I.oper == "up").label("up"),
+                  one((I.admin == "up") & (I.oper != "up")).label("down"), one(_errs() > 0).label("err"))
+           .where(I.present.is_(True)).group_by(I.switch_id).subquery())
+    st = select(Switch, agg.c.n, agg.c.up, agg.c.down, agg.c.err).outerjoin(agg, agg.c.sid == Switch.id).where(
+        *_device_conds(user, site=site, device_id=device_id, vendor=vendor, device_type=device_type))
+    if q:
+        like = f"%{q.strip()}%"
+        st = st.where(or_(Switch.name.ilike(like), Switch.address.ilike(like), Switch.sys_name.ilike(like), Switch.fqdn.ilike(like)))
+    total = (await s.execute(select(func.count()).select_from(st.with_only_columns(Switch.id).subquery()))).scalar_one()
+    rows = (await s.execute(st.order_by(Switch.name).limit(limit).offset(offset))).all()
+    vendors = (await s.execute(select(Switch.vendor).where(*_device_conds(user)).distinct().order_by(Switch.vendor))).scalars().all()
+    return {"total": total, "vendors": [v for v in vendors if v],
+            "device_types": [{"key": k, "label": DEVICE_TYPE_LABELS[k]} for k in DEVICE_TYPES],
+            "items": [{**_dev(sw), "interfaces": int(n or 0), "up": int(up or 0), "down": int(dn or 0), "with_errors": int(err or 0)}
+                      for sw, n, up, dn, err in rows]}
+
+
+@router.get("/{sid}/interfaces/{ifx}")
+async def interface_info(sid: int, ifx: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    """One interface with its parent device (identity is device + ifIndex; 404 when either is unknown or out of scope)."""
+    sw = await _get(s, sid, user)
+    r = await _iface(s, sid, ifx)
+    return {"device": _dev(sw), "interface": _item(r, sw)}
+
+
+@router.get("/{sid}/interfaces/{ifx}/states")
+async def interface_states(sid: int, ifx: int, range: str | None = Query(None, max_length=8), start: datetime | None = None, end: datetime | None = None,
+                           user: User = Depends(current_user), s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
+    """Admin / operational state changes of one interface, from the stored per-poll samples (raw retention). Each
+    item is a period with a constant state; the first one may have started before the window."""
+    sw = await _get(s, sid, user)
+    await _iface(s, sid, ifx)
+    t0, t1 = window(range, start, end)
+    ret = await B.retention(s)
+    floor = datetime.now(timezone.utc) - timedelta(days=int(ret["raw_days"]))
+    rows = await ch.aquery(
+        "SELECT ts, oper, admin FROM switch_if_samples WHERE switch_id = {sid:UInt32} AND ifindex = {ifx:UInt32} "
+        "AND ts >= {t0:DateTime64(3)} AND ts < {t1:DateTime64(3)} ORDER BY ts LIMIT 200000",
+        {"sid": sid, "ifx": ifx, "t0": max(t0, floor), "t1": t1})
+    periods: list[dict] = []
+    for r in rows:
+        st = ("up" if r["oper"] else "down", "up" if r["admin"] else "down")
+        ts = r["ts"] if isinstance(r["ts"], datetime) else datetime.fromisoformat(str(r["ts"]))
+        if periods and (periods[-1]["oper"], periods[-1]["admin"]) == st:
+            periods[-1]["last_seen"] = ts
+            periods[-1]["samples"] += 1
+            continue
+        periods.append({"oper": st[0], "admin": st[1], "from": ts, "last_seen": ts, "samples": 1})
+    out = [{**p, "from": iso(p["from"]), "last_seen": iso(p["last_seen"])} for p in periods]
+    return {"device": {"id": sw.id, "name": sw.name}, "ifindex": ifx, "start": t0.isoformat(), "end": t1.isoformat(),
+            "covered_from": max(t0, floor).isoformat(), "changes": max(0, len(out) - 1), "periods": out[-500:], "truncated": len(out) > 500,
+            "source": "switch_if_samples (one sample per poll; a change between two polls shows at the second)"}
 
 
 @router.get("/interfaces/export.csv")
-async def export_interfaces(q: str | None = Query(None, max_length=128), site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[]),
+async def export_interfaces(q: str | None = Query(None, max_length=128), site: list[str] = Query(default=[]), device_id: list[int] = Query(default=[], max_length=500),
                             vendor: list[str] = Query(default=[]), device_type: list[str] = Query(default=[]),
-                            layer: str | None = Query(None, pattern=r"^(physical|logical)$"), oper: str | None = Query(None, pattern=r"^(up|down)$"),
+                            layer: str | None = Query(None, pattern=r"^(physical|logical)$"), kind: str | None = Query(None, pattern=r"^(physical|lag|svi|virtual)$"),
+                            oper: str | None = Query(None, pattern=r"^(up|down)$"), admin: str | None = Query(None, pattern=r"^(up|down|testing)$"),
                             quick: str | None = Query(None, pattern=QUICK), min_util: float | None = Query(None, ge=0, le=100),
                             user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    st, sws = await _iface_query(s, user, q=q, site=site, device_id=device_id, vendor=vendor, device_type=device_type, layer=layer, oper=oper,
-                                 quick=quick, min_util=min_util, min_speed_mbps=None, vlan=None, lag=None)
-    rows = (await s.execute(st.order_by(SwitchInterface.switch_id, SwitchInterface.ifindex).limit(50000))).scalars().all()
+    st = _iface_query(user, q=q, site=site, device_id=device_id, vendor=vendor, device_type=device_type, layer=layer, kind=kind, oper=oper, admin=admin,
+                      quick=quick, min_util=min_util)
+    rows = (await s.execute(st.order_by(SwitchInterface.switch_id, SwitchInterface.ifindex).limit(50000))).all()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["device", "site", "interface", "alias", "kind", "admin", "oper", "speed_bps", "rx_bps", "tx_bps", "rx_util_pct", "tx_util_pct",
-                "in_errors", "out_errors", "crc", "discards", "last_sample_at"])
-    for r in rows:
-        sw = sws[r.switch_id]
-        w.writerow([csv_safe(x) for x in (sw.name, sw.site, r.name, r.alias, r.kind, r.admin, r.oper, r.speed_bps, r.rx_bps, r.tx_bps, r.rx_util,
-                                          r.tx_util, r.in_errors_delta, r.out_errors_delta, r.crc_delta, r.discards_delta, iso(r.last_sample_at))])
+    w.writerow(["device", "management_ip", "site", "ifindex", "interface", "alias", "kind", "admin", "oper", "speed_bps", "rx_bps", "tx_bps", "rx_util_pct",
+                "tx_util_pct", "in_errors", "out_errors", "crc", "in_discards", "out_discards", "last_sample_at"])
+    for r, sw in rows:
+        w.writerow([csv_safe(x) for x in (sw.name, sw.address, sw.site, r.ifindex, r.name, r.alias, r.kind, r.admin, r.oper, r.speed_bps, r.rx_bps, r.tx_bps,
+                                          r.rx_util, r.tx_util, r.in_errors_delta, r.out_errors_delta, r.crc_delta, r.in_discards_delta,
+                                          r.out_discards_delta, iso(r.last_sample_at))])
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=interfaces.csv"})
-

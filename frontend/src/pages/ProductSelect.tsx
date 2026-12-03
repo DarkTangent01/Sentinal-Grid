@@ -5,13 +5,14 @@ import { Me } from "../lib/context";
 import { PRODUCT, Product, lastPathOf, rememberProduct } from "../lib/products";
 import { AUTH, AuthShell, Spinner } from "../components/AuthShell";
 import { SentinelLogo, SentinelTile } from "../components/Brand";
+import { ThemeToggle } from "../lib/theme";
 
-// Launch surface: always the dark Sentinel navy (components/AuthShell), product accents fixed (sky / violet).
+// Launch surface (components/AuthShell): theme tokens; product accents Grid teal, NMS indigo.
 const CARD: Record<Product, { ring: string; chip: string; cta: string }> = {
-  nms: { ring: "group-hover:border-[#383838] group-focus-visible:border-[#A1A1AA]",
-    chip: "text-[#38BDF8] border-[#292929]", cta: "text-[#F5F5F5]" },
-  grid: { ring: "group-hover:border-[#383838] group-focus-visible:border-[#A1A1AA]",
-    chip: "text-[#A78BFA] border-[#292929]", cta: "text-[#F5F5F5]" },
+  nms: { ring: "group-hover:border-line-strong group-focus-visible:border-[rgb(var(--focus))]",
+    chip: "text-indigo-400 border-line", cta: "text-slate-100" },
+  grid: { ring: "group-hover:border-line-strong group-focus-visible:border-[rgb(var(--focus))]",
+    chip: "text-teal-400 border-line", cta: "text-slate-100" },
 };
 const ARROW = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 
@@ -50,12 +51,13 @@ export function ProductSelect({ me, onMeChange, onLogout }: { me: Me; onMeChange
       <header className="relative flex items-center gap-3 px-5 sm:px-8 h-16">
         <SentinelLogo size={26} />
         <span className="flex-1" />
-        <span className={`text-xs ${AUTH.muted} hidden sm:inline`}>Signed in as <b className="text-[#F5F5F5] font-medium">{me.username}</b></span>
+        <span className={`text-xs ${AUTH.muted} hidden sm:inline`}>Signed in as <b className="text-slate-100 font-medium">{me.username}</b></span>
+        <ThemeToggle compact />
         <button type="button" onClick={onLogout} className={AUTH.ghost}>Sign out</button>
       </header>}>
       <main className="mx-auto max-w-5xl px-5 sm:px-8 pt-8 sm:pt-14 pb-16">
         <div className="text-center mb-10">
-          <h1 className="text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-[#F5F5F5]">Choose a workspace</h1>
+          <h1 className="text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-slate-100">Choose a workspace</h1>
           <p className={`mt-2 text-sm ${AUTH.muted}`}>Both products share your sign-in. Switch any time from the sidebar without signing out.</p>
         </div>
         <div role="list" className={`grid gap-5 ${products.length > 1 ? "md:grid-cols-2" : "max-w-md mx-auto"}`}>
@@ -72,11 +74,11 @@ export function ProductSelect({ me, onMeChange, onLogout }: { me: Me; onMeChange
                     <div className="flex items-center gap-4">
                       <SentinelTile size={48} tone={p} />
                       <div className="min-w-0">
-                        <div className="text-xl font-semibold tracking-[-0.02em] text-[#F5F5F5]">{P.name}</div>
+                        <div className="text-xl font-semibold tracking-[-0.02em] text-slate-100">{P.name}</div>
                         <div className={`text-xs font-medium mt-0.5 ${AUTH.muted}`}>{P.kind}</div>
                       </div>
                     </div>
-                    <p id={`desc-${p}`} className="mt-4 text-sm leading-relaxed text-[#A1A1AA]">{P.tagline}</p>
+                    <p id={`desc-${p}`} className="mt-4 text-sm leading-relaxed text-muted">{P.tagline}</p>
                     <ul className="mt-4 flex flex-wrap gap-1.5" aria-label={`${P.name} capabilities`}>
                       {P.features.map((f) => <li key={f} className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${c.chip}`}>{f}</li>)}
                     </ul>
@@ -89,12 +91,12 @@ export function ProductSelect({ me, onMeChange, onLogout }: { me: Me; onMeChange
           })}
         </div>
         <div className="mt-8 flex flex-col items-center gap-2">
-          <label className="inline-flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer select-none">
-            <input type="checkbox" className="h-4 w-4 accent-[#F5F5F5]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <label className="inline-flex items-center gap-2 text-sm text-muted cursor-pointer select-none">
+            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--solid-brand))]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             Remember my choice and skip this screen next time
           </label>
           <p className={`text-xs ${AUTH.subtle}`}>You can change this later in Settings → Preferences.</p>
-          {err && <div role="alert" className="mt-2 rounded-lg border border-[#EF4444]/40 bg-transparent px-3 py-2 text-sm text-[#FECACA]">{err}</div>}
+          {err && <div role="alert" className="mt-2 rounded-lg border border-red-500/40 bg-transparent px-3 py-2 text-sm text-red-300">{err}</div>}
         </div>
       </main>
     </AuthShell>
@@ -108,8 +110,8 @@ export function NoAccess({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <div className="min-h-screen flex items-center justify-center p-6">
         <div role="alert" className={`max-w-md text-center ${AUTH.card} p-8`}>
           <div className="mx-auto mb-4 flex justify-center"><SentinelTile size={48} /></div>
-          <h1 className="text-lg font-semibold text-[#F5F5F5]">No product access yet</h1>
-          <p className="mt-2 text-sm text-[#A1A1AA]">Your account <b className="font-medium text-[#F5F5F5]">{me.username}</b> is signed in but has not been given access to
+          <h1 className="text-lg font-semibold text-slate-100">No product access yet</h1>
+          <p className="mt-2 text-sm text-muted">Your account <b className="font-medium text-slate-100">{me.username}</b> is signed in but has not been given access to
             Sentinel NMS or Sentinel Grid. Ask an administrator to assign a product to your account (Settings → Users).</p>
           <button type="button" onClick={onLogout} className={`mt-6 ${AUTH.ghost} !px-3 !py-1.5 !text-sm`}>Sign out</button>
         </div>

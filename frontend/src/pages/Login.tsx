@@ -33,25 +33,25 @@ export function Login({ onLogin }: { onLogin: () => void }) {
         <header className="flex items-center"><SentinelLogo size={30} /></header>
         <div className="flex-1 grid items-center gap-10 lg:grid-cols-[1.1fr_minmax(0,26rem)] py-10">
           <section className="hidden lg:block max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#71717A]">Sentinel platform</p>
-            <h1 className="mt-3 text-[2.25rem] leading-[1.1] font-semibold tracking-[-0.03em] text-[#F5F5F5]">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-subtle">Sentinel platform</p>
+            <h1 className="mt-3 text-[2.25rem] leading-[1.1] font-semibold tracking-[-0.03em] text-slate-100">
               One view of your network<br />and its security.</h1>
-            <p className="mt-4 text-[15px] leading-relaxed text-[#A1A1AA] max-w-md">Monitor infrastructure, traffic and wireless, and detect, investigate
+            <p className="mt-4 text-[15px] leading-relaxed text-muted max-w-md">Monitor infrastructure, traffic and wireless, and detect, investigate
               and respond to threats — with one sign-in.</p>
             <div className="mt-8 grid gap-3 sm:grid-cols-2 max-w-lg">
               {(["nms", "grid"] as const).map((pr) => (
-                <div key={pr} className="rounded-xl border border-[#292929] bg-[#111111] p-4">
+                <div key={pr} className="rounded-xl border border-line bg-panel p-4">
                   <div className="flex items-center gap-2.5"><SentinelTile size={30} tone={pr} />
-                    <span className="font-semibold text-[#F5F5F5]">Sentinel <span className={pr === "nms" ? "text-[#38BDF8]" : "text-[#A78BFA]"}>{pr === "nms" ? "NMS" : "Grid"}</span></span></div>
-                  <p className="mt-2 text-xs text-[#A1A1AA]">{PRODUCT_TAGLINE[pr]}</p>
+                    <span className="font-semibold text-slate-100">Sentinel <span className={pr === "nms" ? "text-indigo-400" : "text-teal-400"}>{pr === "nms" ? "NMS" : "Grid"}</span></span></div>
+                  <p className="mt-2 text-xs text-muted">{PRODUCT_TAGLINE[pr]}</p>
                 </div>))}
             </div>
           </section>
 
           <form onSubmit={submit} className={`${AUTH.card} p-7 sm:p-8 w-full max-w-md mx-auto lg:mx-0 space-y-5`} aria-describedby={err ? "login-error" : undefined}>
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[#F5F5F5]">Sign in</h2>
-              <p className="mt-1 text-sm text-[#A1A1AA]">One account for Sentinel NMS and Sentinel Grid.</p>
+              <h2 className="text-xl font-semibold tracking-tight text-slate-100">Sign in</h2>
+              <p className="mt-1 text-sm text-muted">One account for Sentinel NMS and Sentinel Grid.</p>
             </div>
             <div>
               <label className={AUTH.label} htmlFor="login-user">Username</label>
@@ -64,16 +64,16 @@ export function Login({ onLogin }: { onLogin: () => void }) {
                 <input id="login-pass" className={`${AUTH.input} pr-11`} type={show ? "text" : "password"} value={p} onChange={(e) => setP(e.target.value)}
                   onKeyUp={onKey} onKeyDown={onKey} autoComplete="current-password" aria-invalid={!!err} />
                 <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#A1A1AA] hover:text-[#F5F5F5] hover:bg-[#1C1C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted hover:text-slate-100 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--focus))]">
                   {show ? EYE_OFF : EYE}</button>
               </div>
-              {caps && <p className="mt-1.5 text-xs text-[#FBBF24]" role="status">Caps Lock is on</p>}
+              {caps && <p className="mt-1.5 text-xs text-amber-400" role="status">Caps Lock is on</p>}
             </div>
-            {err && <div id="login-error" role="alert" className="flex gap-2 rounded-lg border border-[#EF4444]/40 bg-transparent px-3 py-2.5 text-sm text-[#FECACA]">{ALERT}{err}</div>}
+            {err && <div id="login-error" role="alert" className="flex gap-2 rounded-lg border border-red-500/40 bg-transparent px-3 py-2.5 text-sm text-red-300">{ALERT}{err}</div>}
             <button type="submit" className={AUTH.primary} disabled={busy || !u || !p}>{busy && <Spinner />}{busy ? "Signing in…" : "Sign in"}</button>
           </form>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#71717A]">
+        <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
           <span>Authorized personnel only. All activity is audited.</span>
           <span>© Sentinel</span>
         </footer>

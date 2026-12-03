@@ -73,7 +73,7 @@ export function EventTable({ fixed = {}, filters = {} }: { fixed?: Params; filte
                   : <Trunc text={e.threat || e.msg || e.hostname} />}
               </td>
               <td className="text-xs num">{e.sent_bytes ? fmtBytes(e.sent_bytes) : ""}</td><td className="text-xs num">{e.rcvd_bytes ? fmtBytes(e.rcvd_bytes) : ""}</td>
-              <td><span className={`pill ${e.source === "demo" ? "text-amber-300" : "bg-slate-800 text-slate-400"}`}>{e.source}</span></td>
+              <td><span className={`pill ${e.source === "demo" ? "text-amber-300" : "bg-chip text-slate-400"}`}>{e.source}</span></td>
             </tr>))}</tbody>
         </table></div>
       )}

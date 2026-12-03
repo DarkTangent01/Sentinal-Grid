@@ -3,14 +3,15 @@ import { echarts } from "../lib/echarts";
 import { Theme, useTheme } from "../lib/theme";
 
 /** Categorical slots, assigned in this fixed order (never cycled past 8: fold the rest into "Other"). The Sentinel
- *  chart palette leads with the product accent and a neutral grey and keeps clear of the status hues (no pure green / red / amber),
- *  so a categorical series is never mistaken for "healthy" or "down". */
+ *  chart palette leads with teal and indigo (the platform accents), then sky, slate, pink, violet, sand and a deep
+ *  slate. It keeps clear of the status hues (no green / red / amber / orange), so a categorical series is never
+ *  mistaken for "healthy" or "down". Night values are lifted for contrast on graphite, day values darkened for white. */
 export const PALETTES: Record<Theme, string[]> = {
-  dark: ["#38bdf8", "#2dd4bf", "#a78bfa", "#a1a1aa", "#f472b6", "#fbbf24", "#71717a", "#d4d4d8"],
-  light: ["#0284c7", "#0d9488", "#7c3aed", "#71717a", "#db2777", "#d97706", "#a1a1aa", "#3f3f46"],
+  dark: ["#2dd4bf", "#818cf8", "#38bdf8", "#94a3b8", "#f472b6", "#c084fc", "#e7c58f", "#cbd5e1"],
+  light: ["#0f766e", "#4f46e5", "#0284c7", "#64748b", "#db2777", "#9333ea", "#a16207", "#1e293b"],
 };
 /** Severity, identical in every module (docs/design-system.md). */
-export const SEV_HEX: Record<string, string> = { critical: "#ef4444", high: "#f97316", medium: "#f59e0b", low: "#38bdf8", informational: "#71717a" };
+export const SEV_HEX: Record<string, string> = { critical: "#ef4444", high: "#f97316", medium: "#f59e0b", low: "#38bdf8", informational: "#64748b" };
 
 /** The product accent as a hex colour (from --chart-primary, set by <html data-product>). */
 function cssColor(name: string, fallback: string): string {
@@ -22,21 +23,21 @@ function cssColor(name: string, fallback: string): string {
   return fallback;
 }
 
-/** Semantic series colours. primary = the product's own volume / traffic series (Sentinel NMS cyan, Sentinel Grid
- *  violet), alert = denied / blocked / threat / down, warn = degraded (draw it dashed beside alert: the amber / red pair
+/** Semantic series colours. primary = the product's own volume / traffic series (Sentinel Grid teal, Sentinel NMS
+ *  indigo), alert = denied / blocked / threat / down, warn = degraded (draw it dashed beside alert: the amber / red pair
  *  needs a second cue for colour-blind readers), muted = secondary context. */
 export type SeriesRole = "primary" | "alert" | "warn" | "muted";
 export const SERIES_ROLE: Record<Theme, Record<SeriesRole, string>> = {
-  light: { get primary() { return cssColor("--chart-primary", "#0284c7"); }, alert: "#dc2626", warn: "#d97706", muted: "#a1a1aa" },
-  dark: { get primary() { return cssColor("--chart-primary", "#38bdf8"); }, alert: "#ef4444", warn: "#f59e0b", muted: "#52525b" },
+  light: { get primary() { return cssColor("--chart-primary", "#0d9488"); }, alert: "#dc2626", warn: "#d97706", muted: "#94a3b8" },
+  dark: { get primary() { return cssColor("--chart-primary", "#2dd4bf"); }, alert: "#ef4444", warn: "#f59e0b", muted: "#64748b" },
 };
 /** Operational state colours for charts, graphs and status bars (one definition for every module).
  *  ok = up / established / healthy, warn = degraded, bad = down / failed / lost, unknown = no data, paused = not monitored.
  *  Pair ok with bad only alongside a second cue (label, icon or dash): the green / red pair alone fails for CVD. */
 export type StatusKey = "ok" | "warn" | "bad" | "unknown" | "paused";
 export const STATUS_HEX: Record<Theme, Record<StatusKey, string>> = {
-  light: { ok: "#16a34a", warn: "#d97706", bad: "#dc2626", unknown: "#a1a1aa", paused: "#d4d4d8" },
-  dark: { ok: "#22c55e", warn: "#f59e0b", bad: "#ef4444", unknown: "#71717a", paused: "#3f3f46" },
+  light: { ok: "#16a34a", warn: "#d97706", bad: "#dc2626", unknown: "#94a3b8", paused: "#cbd5e1" },
+  dark: { ok: "#22c55e", warn: "#f59e0b", bad: "#ef4444", unknown: "#64748b", paused: "#3b4a61" },
 };
 const STATUS_OF: Record<string, StatusKey> = {
   up: "ok", ok: "ok", established: "ok", healthy: "ok", passed: "ok", reachable: "ok",
@@ -50,12 +51,12 @@ export const seriesColor = (theme: Theme, color: string | undefined, i: number, 
   (color && color in SERIES_ROLE[theme] ? SERIES_ROLE[theme][color as SeriesRole] : color)
   ?? (name && /^(other|unknown)$/i.test(name) ? SERIES_ROLE[theme].muted : PALETTES[theme][i % 8]);
 /** Sequential (magnitude) ramp, one hue, low → high. */
-export const SEQUENTIAL: Record<Theme, string[]> = { light: ["#e0f2fe", "#38bdf8", "#075985"], dark: ["#0c3a5a", "#0ea5e9", "#bae6fd"] };
+export const SEQUENTIAL: Record<Theme, string[]> = { light: ["#ccfbf1", "#14b8a6", "#115e59"], dark: ["#143d40", "#14b8a6", "#99f6e4"] };
 
 /** Neutral chart chrome per theme. Mirrors the --chart-* tokens in index.css. */
 export const CHART_THEME: Record<Theme, { text: string; strong: string; axis: string; split: string; tooltip: string; tooltipBorder: string; surface: string; land: string }> = {
-  dark: { text: "#a1a1aa", strong: "#f5f5f5", axis: "#292929", split: "#1c1c1c", tooltip: "#1c1c1c", tooltipBorder: "#383838", surface: "#111111", land: "#222222" },
-  light: { text: "#52525b", strong: "#09090b", axis: "#e4e4e7", split: "#f4f4f5", tooltip: "#ffffff", tooltipBorder: "#e4e4e7", surface: "#ffffff", land: "#e4e4e7" },
+  dark: { text: "#94a3b8", strong: "#f1f5f9", axis: "#2e3b51", split: "#242f42", tooltip: "#273449", tooltipBorder: "#42526c", surface: "#1a2333", land: "#2c3a51" },
+  light: { text: "#5c6a7f", strong: "#0f172a", axis: "#dee4ec", split: "#eef2f6", tooltip: "#ffffff", tooltipBorder: "#dee4ec", surface: "#ffffff", land: "#e2e8f0" },
 };
 
 for (const [name, c] of Object.entries(CHART_THEME) as [Theme, (typeof CHART_THEME)[Theme]][]) {
@@ -65,7 +66,7 @@ for (const [name, c] of Object.entries(CHART_THEME) as [Theme, (typeof CHART_THE
     color: PALETTES[name], backgroundColor: "transparent", textStyle: { color: c.text, fontFamily: "Inter Variable, Inter, system-ui, sans-serif" },
     legend: { textStyle: { color: c.text }, pageTextStyle: { color: c.text } },
     tooltip: { backgroundColor: c.tooltip, borderColor: c.tooltipBorder, textStyle: { color: c.strong },
-      extraCssText: "border-radius:6px;box-shadow:none;font-variant-numeric:tabular-nums;font-size:12px;" },
+      extraCssText: "border-radius:8px;box-shadow:0 8px 24px -12px rgba(2,6,23,.45);font-variant-numeric:tabular-nums;font-size:12px;" },
     categoryAxis: axis, valueAxis: axis, timeAxis: axis, logAxis: axis,
   });
 }

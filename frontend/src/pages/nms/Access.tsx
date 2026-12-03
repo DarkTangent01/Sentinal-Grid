@@ -14,7 +14,7 @@ export const RISK_TONE: Record<string, string> = {
   READ_ONLY: "text-emerald-300", LOW_RISK: "text-sky-300", MODERATE_RISK: "text-amber-300",
   HIGH_RISK: "text-orange-300", DESTRUCTIVE: "text-red-300",
 };
-export const Risk = ({ r }: { r?: string }) => r ? <span className={`pill ${RISK_TONE[r] || "bg-slate-800 text-slate-300"}`}>{r.replace("_", " ").toLowerCase()}</span> : null;
+export const Risk = ({ r }: { r?: string }) => r ? <span className={`pill ${RISK_TONE[r] || "bg-chip text-slate-300"}`}>{r.replace("_", " ").toLowerCase()}</span> : null;
 const STATUS_TONE: Record<string, string> = {
   ok: "text-emerald-300", completed: "text-emerald-300", done: "text-emerald-300", active: "text-emerald-300", approved: "text-sky-300",
   failed: "text-red-300", verify_failed: "text-red-300", rejected: "text-red-300", terminated: "text-amber-300", cancelled: "text-slate-400",
@@ -227,7 +227,7 @@ function ResultView({ r, jobId }: { r: any; jobId: number }) {
       <a className="btn py-0.5 text-xs ml-auto" href={downloadUrl(`/nms/access/jobs/${jobId}/export`)}>Download</a></div>
     {(r.outputs || []).map((o: any, i: number) => <details key={i} open={i === 0} className="border border-line rounded-md">
       <summary className="px-2 py-1 text-sm cursor-pointer"><span className="font-mono">{o.command}</span> <St s={o.status} /> <span className="text-xs text-muted">{o.ms} ms</span></summary>
-      <pre className="text-xs font-mono whitespace-pre overflow-auto max-h-96 p-2 bg-slate-950">{o.output}{o.truncated ? "\n… (truncated)" : ""}</pre>
+      <pre className="text-xs font-mono whitespace-pre overflow-auto max-h-96 p-2 bg-code">{o.output}{o.truncated ? "\n… (truncated)" : ""}</pre>
     </details>)}
   </div>;
 }
@@ -338,7 +338,7 @@ function JobView({ id }: { id: number }) {
     <Loading q={q} />
     {j && <>
       <div className="flex items-center gap-3 text-sm"><St s={j.status} /><span>{j.completed} / {j.total} devices</span>{j.failed > 0 && <span className="text-red-300">{j.failed} failed</span>}</div>
-      <div className="h-2 rounded bg-slate-800 mt-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-2 rounded bg-slate-400" style={{ width: `${pct}%` }} /></div>
+      <div className="h-2 rounded bg-chip mt-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-2 rounded bg-slate-400" style={{ width: `${pct}%` }} /></div>
       <TableWrap maxH="max-h-96"><table className="tbl mt-3"><thead><tr><th>Device</th><th>Status</th><th>Commands</th><th className="num">Time</th><th>Error</th><th /></tr></thead>
         <tbody>{q.data.results.map((r: any) => <tr key={r.switch_id}><td className="font-medium">{r.device}</td><td><St s={r.status} /></td>
           <td className="text-xs">{(r.outputs || []).map((o: any) => `${o.command} (${o.status})`).join(", ")}</td><td className="num text-xs">{r.duration_ms != null ? `${r.duration_ms} ms` : ""}</td>
@@ -360,7 +360,7 @@ function ChangeForm({ sid, onDone }: { sid: number; onDone: () => void }) {
     onSuccess: (r) => { setRisk(r); qc.invalidateQueries({ queryKey: ["access-changes"] }); },
   });
   if (risk) return <div className="space-y-2 text-sm"><p>Change request #{risk.id} created with risk <Risk r={risk.risk} />. It needs approval by another person with the approver permission.</p>
-    <pre className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto">{risk.preview}</pre><button className="btn" onClick={onDone}>Close</button></div>;
+    <pre className="text-xs font-mono bg-code p-2 rounded overflow-auto">{risk.preview}</pre><button className="btn" onClick={onDone}>Close</button></div>;
   return <div className="space-y-3">
     <Field label="Title"><input className="input w-full" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
     <Field label="Reason / ticket"><input className="input w-full" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
@@ -414,14 +414,14 @@ function ChangeDetail({ id, can, enabled, onClose }: { id: number; can: (p: stri
         {c.approved_by && ` · ${c.status === "rejected" ? "rejected" : "approved"} by ${c.approved_by}`}{c.window_start && <> · window <Time v={c.window_start} /> – <Time v={c.window_end} /></>}</span></div>
       {c.reason && <p className="text-xs">{c.reason}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
-        <div><h3 className="text-xs uppercase text-muted mb-1">What will be sent</h3><pre className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto max-h-64">{c.preview}</pre></div>
+        <div><h3 className="text-xs uppercase text-muted mb-1">What will be sent</h3><pre className="text-xs font-mono bg-code p-2 rounded overflow-auto max-h-64">{c.preview}</pre></div>
         <div><h3 className="text-xs uppercase text-muted mb-1">Line risk</h3><TableWrap maxH="max-h-64"><table className="tbl"><tbody>{(c.result?.line_risks || []).map((l: any, i: number) =>
           <tr key={i}><td className="font-mono text-xs">{l.line}</td><td><Risk r={l.risk} /></td></tr>)}</tbody></table></TableWrap></div>
       </div>
       {c.result?.error && <p className="text-red-300 text-xs">{c.result.error}</p>}
       {c.result?.diff && <div><h3 className="text-xs uppercase text-muted mb-1">Configuration before → after (+{c.result.added} / -{c.result.removed})</h3>
-        <pre className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto max-h-64">{c.result.diff}</pre></div>}
-      {c.output && <details><summary className="cursor-pointer text-xs">Device transcript</summary><pre className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto max-h-64">{c.output}</pre></details>}
+        <pre className="text-xs font-mono bg-code p-2 rounded overflow-auto max-h-64">{c.result.diff}</pre></div>}
+      {c.output && <details><summary className="cursor-pointer text-xs">Device transcript</summary><pre className="text-xs font-mono bg-code p-2 rounded overflow-auto max-h-64">{c.output}</pre></details>}
       <details><summary className="cursor-pointer text-xs">History ({c.log.length})</summary><ul className="text-xs space-y-0.5 mt-1">{c.log.map((e: any, i: number) => <li key={i}><Time v={e.at} /> {e.who}: {e.event} {e.detail}</li>)}</ul></details>
       <div className="flex flex-wrap gap-2 items-end border-t border-line pt-3">
         <Field label="Comment" className="flex-1"><input className="input w-full" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
@@ -559,7 +559,7 @@ function Roles() {
       (Settings → Users) limits every permission to those sites.</p>
     <Card bodyClass="p-0" title="Users"><Loading q={q} />
       {d && <TableWrap><table className="tbl"><thead><tr><th>User</th><th>Products</th><th>Sites</th>{d.roles.filter((r: any) => r.id !== "super_admin").map((r: any) => <th key={r.id} className="text-center">{r.label}</th>)}</tr></thead>
-        <tbody>{d.users.map((u: any) => <tr key={u.id}><td className="font-medium">{u.username}{u.role === "admin" && <span className="pill bg-slate-800 text-slate-300 ml-1">admin</span>}</td>
+        <tbody>{d.users.map((u: any) => <tr key={u.id}><td className="font-medium">{u.username}{u.role === "admin" && <span className="pill bg-chip text-slate-300 ml-1">admin</span>}</td>
           <td className="text-xs">{u.role === "admin" ? "all" : u.products.join(", ") || "none"}</td><td className="text-xs">{u.sites.join(", ") || "all"}</td>
           {d.roles.filter((r: any) => r.id !== "super_admin").map((r: any) => <td key={r.id} className="text-center">
             <input type="checkbox" aria-label={`${u.username}: ${r.label}`} disabled={u.role === "admin" || set.isPending} checked={u.role === "admin" || u.nms_roles.includes(r.id)}
@@ -591,7 +591,7 @@ function ProtocolPanel({ sid, platform }: { sid: number; platform: string | null
     {run.error && <p role="alert" className="text-sm text-red-300">{(run.error as Error).message}</p>}
     {run.data && <div className="space-y-1"><div className="text-xs"><St s={run.data.status} /> {run.data.http_status ? `HTTP ${run.data.http_status} · ` : ""}{run.data.ms} ms
       <a className="link ml-2" href={downloadUrl(`/nms/access/jobs/${run.data.job_id}/export`)}>Download</a></div>
-      <pre className="text-xs font-mono whitespace-pre-wrap break-all max-h-96 overflow-auto p-2 bg-slate-950">{run.data.output}</pre></div>}
+      <pre className="text-xs font-mono whitespace-pre-wrap break-all max-h-96 overflow-auto p-2 bg-code">{run.data.output}</pre></div>}
   </div>;
 }
 
@@ -763,8 +763,8 @@ function RunOutput({ id, onClose }: { id: number; onClose: () => void }) {
       {!!Object.keys(r.hosts || {}).length && <TableWrap><table className="tbl"><thead><tr><th>Host</th><th className="num">ok</th><th className="num">changed</th><th className="num">failed</th>
         <th className="num">unreachable</th><th>Note</th></tr></thead><tbody>{Object.entries(r.hosts).map(([h, v]: [string, any]) => <tr key={h}><td>{h}</td><td className="num">{v.ok ?? ""}</td>
           <td className="num">{v.changed ?? ""}</td><td className="num">{v.failed ?? ""}</td><td className="num">{v.unreachable ?? ""}</td><td className="text-xs">{v.skipped_reason || ""}</td></tr>)}</tbody></table></TableWrap>}
-      {r.backups?.diffs && Object.entries(r.backups.diffs).map(([sid, d]: [string, any]) => <pre key={sid} className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto max-h-48">{d}</pre>)}
-      <pre className="text-xs font-mono bg-slate-950 p-2 rounded overflow-auto max-h-[28rem] whitespace-pre-wrap">{r.output || "(no output yet)"}</pre>
+      {r.backups?.diffs && Object.entries(r.backups.diffs).map(([sid, d]: [string, any]) => <pre key={sid} className="text-xs font-mono bg-code p-2 rounded overflow-auto max-h-48">{d}</pre>)}
+      <pre className="text-xs font-mono bg-code p-2 rounded overflow-auto max-h-[28rem] whitespace-pre-wrap">{r.output || "(no output yet)"}</pre>
     </div>}
   </Modal>;
 }

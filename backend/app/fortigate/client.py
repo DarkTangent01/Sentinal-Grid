@@ -224,16 +224,37 @@ class FortiGateClient:
         return await self.get(path, params)
 
     async def iter_logs(self, device: str, log_type: str, subtype: str | None, *, rows: int = 500,
-                        max_pages: int = 20, not_ready_retries: int = 5, filters: list[str] | None = None):
+                        max_pages: int = 20, not_ready_retries: int = 5, filters: list[str] | None = None,
+                        wait_complete: float = 0, progress: dict | None = None):
         """Yields pages of log records (newest first). Handles FortiOS search sessions that report
-        ready=false / completed<100 by re-polling with the returned session_id."""
+        ready=false / completed<100 by re-polling with the returned session_id.
+
+        By default a page is taken as soon as it has results, even while the search is still running, which suits
+        a collector that polls again later. With `wait_complete` (seconds) the search is polled until it reports
+        completed=100 (FortiAnalyzer searches return partial, newest-first results until then), so a filtered
+        query sees every match in its time range. `progress`, when given, is updated with `completed` and
+        `total_lines` from the last response, and `complete` (False when the wait ran out)."""
         start, session_id = 0, None
         for _ in range(max_pages):
             body, tries = None, 0
+            deadline = time.monotonic() + wait_complete
             while True:
                 body = await self.log_page(device, log_type, subtype, start, rows, session_id, filters)
                 session_id = body.get("session_id", session_id)
                 ready = body.get("ready", True)
+                completed = body.get("completed")
+                if progress is not None:
+                    progress.update(completed=completed, total_lines=body.get("total_lines"), complete=True)
+                if wait_complete:
+                    if ready is not False and (not isinstance(completed, (int, float)) or completed >= 100):
+                        break
+                    if time.monotonic() >= deadline:
+                        if progress is not None:
+                            progress["complete"] = False
+                        break
+                    await asyncio.sleep(min(2.0, 0.5 * (tries + 1)))
+                    tries += 1
+                    continue
                 if ready is not False or body.get("results"):
                     break
                 tries += 1

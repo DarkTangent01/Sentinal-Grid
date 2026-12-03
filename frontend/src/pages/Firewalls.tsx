@@ -11,7 +11,7 @@ const ZONES = ["UTC", "Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/Lo
 const linkUp = (v: any) => v === true || v === "up";
 
 const API_TONE: Record<string, string> = { ok: "text-emerald-300", auth_error: "text-red-300",
-  unreachable: "text-red-300", error: "text-amber-300", unknown: "bg-slate-700 text-slate-300", demo: "text-amber-300" };
+  unreachable: "text-red-300", error: "text-amber-300", unknown: "bg-chip-strong text-slate-300", demo: "text-amber-300" };
 
 function ingestTone(lag?: number | null) {
   if (lag == null) return "text-slate-500";

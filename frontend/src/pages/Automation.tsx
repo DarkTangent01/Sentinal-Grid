@@ -64,10 +64,10 @@ function Rules() {
         <thead><tr><th className="num">Order</th><th>Name</th><th>When</th><th>If</th><th className="w-full">Then</th><th className="num">Runs</th><th>Last run</th><th>Enabled</th><th /></tr></thead>
         <tbody>{q.data.map((r) => <tr key={r.id}>
           <td className="num">{r.priority}</td>
-          <td className="min-w-[10rem]">{r.name}{r.stop_processing && <span className="pill bg-slate-800 text-slate-400 ml-1">stops</span>}{r.description && <div className="text-2xs text-muted">{r.description}</div>}</td>
+          <td className="min-w-[10rem]">{r.name}{r.stop_processing && <span className="pill bg-chip text-slate-400 ml-1">stops</span>}{r.description && <div className="text-2xs text-muted">{r.description}</div>}</td>
           <td className="text-xs nowrap">{TRIGGER_LABEL[r.trigger] || r.trigger}</td>
           <td className="text-xs">{summarizeConditions(r.conditions)}</td>
-          <td className="text-xs">{r.actions.map((a, i) => <span key={i} className="pill bg-slate-800 text-slate-300 mr-1 mb-0.5">{a.type}</span>)}</td>
+          <td className="text-xs">{r.actions.map((a, i) => <span key={i} className="pill bg-chip text-slate-300 mr-1 mb-0.5">{a.type}</span>)}</td>
           <td className="num">{fmtNum(r.run_count)}</td><td><Time v={r.last_run} /></td>
           <td>{admin ? <input type="checkbox" aria-label={`Enable ${r.name}`} checked={r.enabled} onChange={() => toggle.mutate(r)} /> : r.enabled ? "yes" : "no"}</td>
           <td className="nowrap">{admin && <>
@@ -248,7 +248,7 @@ function Runs() {
         <tbody>{q.data.items.map((x: any) => <tr key={x.id}><td><Time v={x.at} /></td><td>{x.rule_name}</td><td className="text-xs">{TRIGGER_LABEL[x.trigger] || x.trigger}</td>
           <td>{x.target_type === "incident" ? <button className="link" onClick={() => nav(`/incidents/${x.target_id}`)}>incident #{x.target_id}</button>
             : <button className="link" onClick={() => nav(`/alerts?id=${x.target_id}`)}>alert #{x.target_id}</button>}</td>
-          <td><span className={`pill ${STATUS[x.status] || "bg-slate-800 text-slate-300"}`}>{x.status}</span></td>
+          <td><span className={`pill ${STATUS[x.status] || "bg-chip text-slate-300"}`}>{x.status}</span></td>
           <td className="text-xs">{x.results.map((r: any, i: number) => <div key={i}><span className={r.ok ? "text-emerald-300" : "text-red-300"}>{r.ok ? "✓" : "✕"}</span> {r.action}: {r.detail}</div>)}</td></tr>)}</tbody></table></TableWrap>}
     </Card>
   );

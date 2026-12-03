@@ -9,7 +9,7 @@ import { ActionForm } from "./Soc";
 import { Mitre } from "../components/Mitre";
 import { useNavigate } from "react-router-dom";
 
-const STATUS_COLORS: Record<string, string> = { new: "text-red-300", investigating: "text-amber-300", resolved: "text-emerald-300", suppressed: "bg-slate-700 text-slate-300" };
+const STATUS_COLORS: Record<string, string> = { new: "text-red-300", investigating: "text-amber-300", resolved: "text-emerald-300", suppressed: "bg-chip-strong text-slate-300" };
 
 export function Alerts() {
   const [status, setStatus] = useState("open");

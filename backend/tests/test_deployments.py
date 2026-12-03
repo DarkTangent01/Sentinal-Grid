@@ -64,4 +64,5 @@ def upgrade():
     s = script_dir()
     flagged = {r.revision for r in pending(s, None) if findings(open(r.path).read())}
     assert flagged == {"0024", "0027"}
-    assert [r.revision for r in pending(s, "0039")] == ["0040", "0041"]
+    after = [r.revision for r in pending(s, "0039")]                      # every later revision, in order, none skipped
+    assert after[:2] == ["0040", "0041"] and after == [f"{n:04d}" for n in range(40, 40 + len(after))]

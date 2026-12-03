@@ -6,7 +6,9 @@ missing on the device yields an "unknown" check rather than a pass or a fail.
 """
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime
 from typing import Any
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -134,6 +136,54 @@ def _seen(r: dict) -> str | None:
     return str(r["eventtime"]) if r.get("eventtime") is not None else None
 
 
+_REL_TIME = re.compile(r"^(\d{1,6})\s*([smhdw])$", re.I)
+_UNIT_S = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+
+
+def parse_time(value: str | int, now: float | None = None) -> int:
+    """Epoch seconds from a relative age ("90m", "6h", "2d", "1w": that long before now), epoch seconds, or an ISO
+    8601 date/time ("2026-12-01", "2026-12-01T18:30", "2026-12-01 18:30+05:30"). An ISO value without an offset is
+    read in the local time zone of the machine running the server. Raises ValueError otherwise."""
+    if isinstance(value, bool):
+        raise ValueError("expected a time, not a boolean")
+    if isinstance(value, (int, float)):
+        return int(value)
+    s = str(value).strip()
+    if not s:
+        raise ValueError("empty time")
+    m = _REL_TIME.match(s)
+    if m:
+        return int((time.time() if now is None else now) - int(m.group(1)) * _UNIT_S[m.group(2).lower()])
+    if s.isdigit():
+        return int(s)
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"unrecognised time {value!r}: use e.g. 6h, 2d, 2026-12-01T18:30 or epoch seconds") from None
+    return int(dt.timestamp())  # naive datetimes are local time
+
+
+def iso_local(epoch: float | None) -> str | None:
+    return None if epoch is None else datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
+
+
+def record_epoch(r: dict) -> float | None:
+    """Epoch seconds of a log record: `_metadata.timestamp` (ms) when present, else `eventtime` (s, ms, us or ns
+    depending on the FortiOS build)."""
+    meta = r.get("_metadata")
+    ts = _int(meta.get("timestamp")) if isinstance(meta, dict) else None
+    if ts is not None:
+        return ts / 1000
+    et = _int(r.get("eventtime"))
+    if et is None:
+        return None
+    # any date after 1973 is >= 1e17 ns, 1e14 us, 1e11 ms; seconds stay below 1e11 until the year 5138
+    for threshold, divisor in ((1e17, 1e9), (1e14, 1e6), (1e11, 1e3)):
+        if et >= threshold:
+            return et / divisor
+    return float(et)
+
+
 def summarize_traffic(records: list[dict], top: int = 50) -> dict:
     """Group traffic log records by destination (ip, hostname/SNI, port, protocol, service, app, action) with
     session and byte counts, so the destinations a policy really carries can be turned into narrow objects."""
@@ -196,8 +246,22 @@ def _trusthosts(entry: dict) -> list[str]:
     return [h for h in hosts if h not in OPEN_TRUSTHOST]
 
 
-def audit_system(glob: dict, admins: list[dict], password_policy: dict | None, interfaces: list[dict] | None = None,
-                 api_users: list[dict] | None = None) -> list[dict]:
+def _accounts_unavailable(kind: str, endpoint: str, accounts: list[dict] | None) -> str | None:
+    """Why an account list can't be audited, or None when it can. A FortiGate always has at least one administrator,
+    and the API token used for the audit belongs to an API user, so a readable list is never empty: an empty one means
+    the token's access profile filtered the entries out, which must not be reported as a pass."""
+    if accounts is None:
+        return f"{endpoint} not readable by this API token's access profile"
+    if not accounts:
+        return (f"{endpoint} returned no {kind}; the token's access profile most likely hides them "
+                f"(a FortiGate always has at least one)")
+    return None
+
+
+def audit_system(glob: dict, admins: list[dict] | None, password_policy: dict | None,
+                 interfaces: list[dict] | None = None, api_users: list[dict] | None = None) -> list[dict]:
+    """`admins` and `api_users` are None when the endpoint could not be read. None or an empty list makes the
+    account checks 'unknown' instead of passing them."""
     out: list[dict] = []
     g = glob or {}
 
@@ -233,10 +297,19 @@ def audit_system(glob: dict, admins: list[dict], password_policy: dict | None, i
     else:
         _check(out, "PASSWORD_POLICY", "medium", None, "password policy not readable", "Grant read access or check manually.")
 
-    names = [a.get("name") for a in admins or []]
-    _check(out, "DEFAULT_ADMIN_RENAMED", "medium", "admin" not in names,
-           "a local administrator named 'admin' exists" if "admin" in names else "no account named 'admin'",
-           "Create a named super_admin account and delete or rename 'admin'.")
+    why = _accounts_unavailable("administrators", "system/admin", admins)
+    if why:
+        _check(out, "ADMIN_ACCOUNTS", "high", None,
+               f"{why}: default 'admin' account, admin trusted hosts and admin MFA were not checked",
+               "Give the API token's admin profile read access to System > Administrators, "
+               "or review 'show system admin' manually.")
+        _check(out, "DEFAULT_ADMIN_RENAMED", "medium", None, "administrator list unavailable",
+               "Create a named super_admin account and delete or rename 'admin'.")
+    else:
+        names = [a.get("name") for a in admins]
+        _check(out, "DEFAULT_ADMIN_RENAMED", "medium", "admin" not in names,
+               "a local administrator named 'admin' exists" if "admin" in names else "no account named 'admin'",
+               "Create a named super_admin account and delete or rename 'admin'.")
     for a in admins or []:
         n = a.get("name")
         _check(out, "ADMIN_TRUSTED_HOSTS", "high", bool(_trusthosts(a)), f"admin '{n}': "
@@ -247,6 +320,11 @@ def audit_system(glob: dict, admins: list[dict], password_policy: dict | None, i
         _check(out, "ADMIN_MFA", "high", None if tf is None else (tf != "disable" or remote),
                f"admin '{n}': two-factor={tf}" + (" (remote auth, MFA may be enforced upstream)" if remote else ""),
                f"config system admin / edit {n} / set two-factor fortitoken|email")
+    why = _accounts_unavailable("API users", "system/api-user", api_users)
+    if why:
+        _check(out, "API_USER_ACCOUNTS", "medium", None, f"{why}: API-user trusted hosts were not checked",
+               "Give the API token's admin profile read access to System > Administrators, "
+               "or review 'show system api-user' manually.")
     for u in api_users or []:
         n = u.get("name")
         _check(out, "API_USER_TRUSTED_HOSTS", "high", bool(_trusthosts(u)),

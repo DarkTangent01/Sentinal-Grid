@@ -123,6 +123,17 @@ def test_weak_system_fails():
     assert {r["check"]: r["status"] for r in res}["PRE_LOGIN_BANNER"] == "unknown"
 
 
+@pytest.mark.parametrize("admins,api_users,reason", [([], [], "returned no"), (None, None, "not readable")])
+def test_missing_account_lists_are_unknown_not_pass(admins, api_users, reason):
+    # an access profile that hides System > Administrators returns [] (or 403): nothing may pass by default
+    res = audit.audit_system(GOOD_GLOBAL, admins, {"status": "enable", "minimum-length": 14}, [], api_users)
+    status = {r["check"]: r["status"] for r in res}
+    assert status["ADMIN_ACCOUNTS"] == "unknown" and status["DEFAULT_ADMIN_RENAMED"] == "unknown"
+    assert status["API_USER_ACCOUNTS"] == "unknown"
+    assert reason in next(r for r in res if r["check"] == "ADMIN_ACCOUNTS")["detail"]
+    assert not {"ADMIN_TRUSTED_HOSTS", "ADMIN_MFA", "API_USER_TRUSTED_HOSTS"} & set(status)
+
+
 def test_remote_auth_admin_without_local_mfa_passes():
     res = audit.audit_system(GOOD_GLOBAL, [{**GOOD_ADMIN, "two-factor": "disable", "remote-auth": "enable"}], None)
     assert next(r for r in res if r["check"] == "ADMIN_MFA")["status"] == "pass"

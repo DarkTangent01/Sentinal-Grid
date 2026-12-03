@@ -1,27 +1,31 @@
-/** Full-screen launch surfaces (sign-in, product selection, no access). Always plain black, whatever the in-app theme:
- *  no pattern, no gradient, no animation. */
+/** Full-screen launch surfaces (sign-in, product selection, no access). They follow the Day / Night / System theme
+ *  like the rest of the app; a quiet backdrop grid marks them as the platform entrance. No animation. */
 import { ReactNode } from "react";
+import { ThemeToggle } from "../lib/theme";
 
 export function AuthShell({ children, header }: { children: ReactNode; header?: ReactNode }) {
   return (
-    <div className="relative min-h-full w-full overflow-auto bg-[#090909] text-[#F5F5F5] [color-scheme:dark]">
-      {header}
+    <div className="relative min-h-full w-full overflow-auto bg-bg text-slate-100">
+      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.5]
+        [background-image:linear-gradient(rgb(var(--border)/0.45)_1px,transparent_1px),linear-gradient(90deg,rgb(var(--border)/0.45)_1px,transparent_1px)]
+        [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_70%)]" />
+      {header ?? <div className="absolute right-4 top-4 z-10"><ThemeToggle compact /></div>}
       <div className="relative">{children}</div>
     </div>
   );
 }
 
-/** Dark-surface form controls for the launch screens (fixed colours: these screens ignore the in-app theme). */
+/** Form controls for the launch screens (theme tokens). */
 export const AUTH = {
-  card: "rounded-xl border border-[#292929] bg-[#111111]",
-  input: "w-full rounded-md border border-[#292929] bg-[#0A0A0A] px-3 py-2 text-sm text-[#F5F5F5] placeholder:text-[#71717A] transition-colors " +
-    "focus:outline-none focus:border-[#52525B]",
-  label: "block text-xs font-medium text-[#A1A1AA] mb-1.5",
-  primary: "inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#F5F5F5] px-4 py-2 text-sm font-medium text-[#090909] transition-colors " +
-    "hover:bg-[#D4D4D8] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090909]",
-  ghost: "rounded-md border border-[#292929] px-2.5 py-1 text-xs text-[#D4D4D8] hover:bg-[#1C1C1C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A1A1AA]",
-  muted: "text-[#A1A1AA]",
-  subtle: "text-[#71717A]",
+  card: "rounded-xl border border-line bg-panel shadow-card",
+  input: "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm text-slate-100 placeholder:text-subtle transition-colors " +
+    "focus:outline-none focus:border-[rgb(var(--focus))] focus:ring-2 focus:ring-[rgb(var(--focus)/0.25)]",
+  label: "block text-xs font-medium text-muted mb-1.5",
+  primary: "inline-flex w-full items-center justify-center gap-2 rounded-md bg-solid-brand px-4 py-2 text-sm font-semibold text-solid-on transition-colors " +
+    "hover:bg-solid-brand-hover disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--focus))] focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
+  ghost: "rounded-md border border-line px-2.5 py-1 text-xs text-slate-300 hover:bg-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--focus))]",
+  muted: "text-muted",
+  subtle: "text-subtle",
 };
 
 export function Spinner({ className = "" }: { className?: string }) {

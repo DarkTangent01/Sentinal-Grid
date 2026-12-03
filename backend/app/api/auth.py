@@ -26,7 +26,7 @@ class LoginIn(BaseModel):
 
 def user_out(u: User) -> dict:
     eff = products_of(u)
-    return {"id": u.id, "username": u.username, "role": u.role, "timezone": u.timezone, "is_active": u.is_active,
+    return {"id": u.id, "username": u.username, "role": u.role, "timezone": u.timezone, "theme": u.theme or "", "is_active": u.is_active,
             "last_login": iso(u.last_login), "products": eff, "assigned_products": u.products or [], "sites": u.sites or [],
             "default_product": u.default_product if u.default_product in eff else None}
 
@@ -81,6 +81,7 @@ async def me(user: User = Depends(current_user)):
 class PrefsIn(BaseModel):
     timezone: str | None = Field(None, max_length=64)
     default_product: str | None = Field(None, pattern=r"^(grid|nms|none)$")  # "none": always show the product selector
+    theme: str | None = Field(None, pattern=r"^(light|dark|system)$")
 
 
 @router.put("/auth/me/preferences")
@@ -92,6 +93,8 @@ async def prefs(body: PrefsIn, user: User = Depends(current_user), s: AsyncSessi
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(422, "unknown timezone")
         u.timezone = body.timezone
+    if body.theme is not None:
+        u.theme = body.theme
     if body.default_product is not None:
         if body.default_product != "none" and body.default_product not in products_of(u):
             raise HTTPException(403, "you have no access to that product")

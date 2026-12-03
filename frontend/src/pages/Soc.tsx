@@ -139,7 +139,7 @@ function Bars({ data, order }: { data: Record<string, number>; order?: string[] 
   const keys = (order || Object.keys(data)).filter((k) => data[k]);
   const max = Math.max(1, ...keys.map((k) => data[k]));
   return <ul className="space-y-1.5 text-sm">{keys.map((k) => <li key={k} className="grid grid-cols-[7rem_1fr_3rem] items-center gap-2">
-    <span className="truncate">{k.replace(/_/g, " ")}</span><span className="h-2 rounded bg-slate-800"><span className="block h-2 rounded bg-slate-400" style={{ width: `${(100 * data[k]) / max}%` }} /></span>
+    <span className="truncate">{k.replace(/_/g, " ")}</span><span className="h-2 rounded bg-chip"><span className="block h-2 rounded bg-slate-400" style={{ width: `${(100 * data[k]) / max}%` }} /></span>
     <span className="tabular-nums text-right">{data[k]}</span></li>)}</ul>;
 }
 

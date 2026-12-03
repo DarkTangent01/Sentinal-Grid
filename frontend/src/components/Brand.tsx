@@ -7,8 +7,9 @@ export const MARK_PATHS = ["M26.4 10 L16 4 L5.6 10 L16 16", "M5.6 22 L16 28 L26.
 export const MARK_NODES: [number, number, number][] = [[26.4, 10, 2.25], [5.6, 22, 2.25], [16, 16, 3.1]];
 
 export type MarkTone = "platform" | Product | "mono";
-/** Solid colours, no gradients: the platform mark is neutral white; each product uses its own restrained accent. */
-export const MARK_COLOR: Record<Exclude<MarkTone, "mono">, string> = { platform: "#F5F5F5", nms: "#38BDF8", grid: "#A78BFA" };
+/** Solid colours, no gradients, mid-tones that read on both themes: the platform mark is teal; Sentinel Grid teal,
+ *  Sentinel NMS indigo. */
+export const MARK_COLOR: Record<Exclude<MarkTone, "mono">, string> = { platform: "#14B8A6", nms: "#6366F1", grid: "#14B8A6" };
 
 /** The mark alone. tone "mono" paints with currentColor (inherits the text colour). */
 export function SentinelMark({ size = 24, tone = "platform", title, className = "" }: { size?: number; tone?: MarkTone; title?: string; className?: string }) {
@@ -21,10 +22,10 @@ export function SentinelMark({ size = 24, tone = "platform", title, className = 
   );
 }
 
-/** The mark on a plain black tile (launcher, loading screen): one hairline border, no shadow. */
+/** The mark on a theme surface tile (launcher, loading screen): one hairline border. */
 export function SentinelTile({ size = 36, tone = "platform" }: { size?: number; tone?: MarkTone }) {
   return (
-    <span className="inline-flex shrink-0 items-center justify-center rounded-[24%] bg-[#0A0A0A] border border-[#292929]"
+    <span className="inline-flex shrink-0 items-center justify-center rounded-[24%] bg-panel border border-line shadow-card"
       style={{ width: size, height: size }} aria-hidden>
       <SentinelMark size={Math.round(size * 0.62)} tone={tone} />
     </span>
@@ -38,7 +39,7 @@ export const PRODUCT_TAGLINE: Record<Product, string> = { nms: "Network Monitori
 export function SentinelLogo({ product, size = 28, tagline = false, tile = false, className = "" }: {
   product?: Product; size?: number; tagline?: boolean; tile?: boolean; className?: string;
 }) {
-  const accent = product === "grid" ? "text-violet-400" : "text-sky-400";
+  const accent = product === "grid" ? "text-teal-400" : "text-indigo-400";
   return (
     <span className={`inline-flex items-center gap-2.5 min-w-0 ${className}`}>
       {tile ? <SentinelTile size={size + 8} tone={product || "platform"} /> : <SentinelMark size={size} tone={product || "platform"} />}

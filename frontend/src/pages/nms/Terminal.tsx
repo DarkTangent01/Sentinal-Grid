@@ -96,9 +96,9 @@ export function DeviceTerminal({ sid, mode = "read_only", changeId, protocol = "
 
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={`pill ${state === "connected" ? "text-emerald-300" : state === "connecting" ? "bg-slate-800 text-slate-300" : "text-red-300"}`}>{state}</span>
+      <span className={`pill ${state === "connected" ? "text-emerald-300" : state === "connecting" ? "bg-chip text-slate-300" : "text-red-300"}`}>{state}</span>
       {mode === "change" && <span className="pill text-amber-300">change session #{changeId}</span>}
-      {protocol !== "ssh" && <span className="pill bg-slate-800 text-slate-300">{protocol}</span>}
+      {protocol !== "ssh" && <span className="pill bg-chip text-slate-300">{protocol}</span>}
       {info.cleartext && <span className="pill text-red-300" title="Telnet sends the login and everything typed unencrypted">clear text</span>}
       {info.latency != null && <span className="text-muted">login {info.latency} ms</span>}
       {info.recording && <span className="text-muted">recording: {info.recording}</span>}
@@ -110,7 +110,7 @@ export function DeviceTerminal({ sid, mode = "read_only", changeId, protocol = "
           : state !== "connecting" && <button className="btn py-0.5" onClick={() => setGen((g) => g + 1)}>Reconnect</button>}
       </span>
     </div>
-    <div ref={host} className="h-[28rem] w-full rounded-md border border-line bg-slate-950 p-1" aria-label="Device terminal" />
+    <div ref={host} className="h-[28rem] w-full rounded-md border border-line bg-code p-1" aria-label="Device terminal" />
     <p className="text-[11px] text-muted">Read-only session: commands that change the configuration, clear state or reboot are blocked by the gateway
       (the device's own AAA still applies). Lines recalled with ↑ / ↓ or edited with ← / → are refused; press Ctrl-U and type them again.</p>
   </div>;

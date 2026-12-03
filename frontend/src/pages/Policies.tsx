@@ -13,8 +13,8 @@ export const STATE_LABEL: Record<string, string> = {
 };
 export const STATE_CLASS: Record<string, string> = {
   in_use: "text-emerald-300", no_observed_hits: "text-amber-300",
-  potentially_unused: "text-orange-300", unknown: "bg-slate-700 text-slate-300",
-  disabled: "bg-slate-800 text-slate-400", not_assessable: "bg-slate-800 text-slate-400",
+  potentially_unused: "text-orange-300", unknown: "bg-chip-strong text-slate-300",
+  disabled: "bg-chip text-slate-400", not_assessable: "bg-chip text-slate-400",
 };
 export const SHADOW_LABEL: Record<string, string> = {
   full_shadow: "Full shadow", redundant: "Redundant", partial_shadow: "Partial shadow", overlap: "Overlap (unverified)",

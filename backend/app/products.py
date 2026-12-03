@@ -101,6 +101,14 @@ def site_allowed(user, site: str | None) -> bool:
     return (site or "").strip().lower() in scope
 
 
+def site_scope(user) -> list[str] | None:
+    """The same rule as site_allowed, for a database filter: None = every site, else the lower-cased site list."""
+    scope = [x.strip().lower() for x in (getattr(user, "sites", None) or []) if x and x.strip()]
+    if getattr(user, "role", "") == "admin" or not scope:
+        return None
+    return scope
+
+
 def validate_sites(values: list[str] | None) -> list[str]:
     out = sorted({x.strip()[:128] for x in (values or []) if x and x.strip()})
     if len(out) > 200:

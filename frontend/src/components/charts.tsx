@@ -57,7 +57,7 @@ export function TimeChart({ data, series, stack, bytes, height = 240, area, load
   }, [data, seriesKey, stack, bytes, area, theme]);
 
   const total = data ? series.reduce((a, s) => a + sumKey(data.points, s.key), 0) : 0;
-  if (loading && !data) return <div style={{ height }} className="animate-pulse bg-slate-800/30 rounded" />;
+  if (loading && !data) return <div style={{ height }} className="animate-pulse bg-chip rounded" />;
   // zero can be genuine for one metric (e.g. denied sessions carry 0 bytes), so say which metric is empty
   if (data && total === 0) return <div style={{ height }} className="flex items-center justify-center"><Empty text={`No ${bytes ? "bytes" : series.map((s) => s.name.toLowerCase()).join(" / ")} recorded in the selected time range.`} /></div>;
   return <Chart height={height} option={option} />;

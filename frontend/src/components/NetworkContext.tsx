@@ -22,7 +22,7 @@ export function NetworkContext({ ip, title = "Network context", compact = false 
   const tl = q.data?.timeline;
   const rows: [string, ReactNode][] = c ? [
     ["Device", c.device_type ? <span className="inline-flex flex-wrap items-center gap-1.5">{c.device_type}
-      {c.confidence && <span className={`pill ${CONF[c.confidence] || "bg-slate-800 text-muted"}`} title={(c.evidence || []).join("; ")}>{c.confidence}</span>}</span> : "Unclassified"],
+      {c.confidence && <span className={`pill ${CONF[c.confidence] || "bg-chip text-muted"}`} title={(c.evidence || []).join("; ")}>{c.confidence}</span>}</span> : "Unclassified"],
     ["Manufacturer", c.randomized ? "Private (randomised) MAC" : c.vendor || "—"],
     ["MAC", c.mac ? <span className="mono">{c.mac}</span> : "—"],
     ["Host name / OS", [c.hostname, c.os].filter(Boolean).join(" · ") || "—"],

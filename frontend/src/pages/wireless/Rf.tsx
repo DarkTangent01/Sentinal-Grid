@@ -159,7 +159,7 @@ export function RfHeatmap() {
       yAxis: { type: "category", data: rows.map((r: any) => `${r.ap} / ${r.slot} (${r.band})`), axisLabel: { color: ct.text, fontSize: 10 } },
       visualMap: util ? { type: "piecewise", pieces, orient: "horizontal", left: "center", bottom: 0, textStyle: { color: ct.text } }
         : { type: "continuous", min: metric === "noise_dbm" ? -100 : 0, max: metric === "noise_dbm" ? -60 : metric === "clients" ? 50 : 100, orient: "horizontal", left: "center", bottom: 0, calculable: true, textStyle: { color: ct.text } },
-      series: [{ type: "heatmap", data, emphasis: { itemStyle: { borderColor: "#fff", borderWidth: 1 } } }] };
+      series: [{ type: "heatmap", data, emphasis: { itemStyle: { borderColor: ct.strong, borderWidth: 1 } } }] };
   }, [d, theme, metric, apq]);
   const nrows = d ? d.rows.filter((r: any) => !apq || r.ap.toLowerCase().includes(apq.toLowerCase())).length : 0;
   return <div className="space-y-3 min-w-0">

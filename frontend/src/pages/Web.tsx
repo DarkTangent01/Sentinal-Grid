@@ -11,7 +11,7 @@ export function UrlCell({ r }: { r: any }) {
     <span className="font-mono text-xs cell-wrap">
       <span>{r.hostname || <span className="text-slate-600">(no hostname)</span>}</span>
       {r.url ? <span className="text-slate-400" title="Path logged separately from hostname; not a reconstructed URL"> · path {r.url}</span>
-        : <span className="pill bg-slate-800 text-slate-400 ml-1">hostname only</span>}
+        : <span className="pill bg-chip text-slate-400 ml-1">hostname only</span>}
     </span>
   );
 }

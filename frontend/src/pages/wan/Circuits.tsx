@@ -49,7 +49,7 @@ export function WanCircuits() {
       </Card>}
       {q.data?.unlinked_targets?.length > 0 && <Card title="Targets not linked to a circuit">
         <p className="text-xs text-muted mb-2">Each counts as its own circuit in summaries until it is linked (Live tab → Edit → Circuit).</p>
-        <div className="flex flex-wrap gap-2">{q.data.unlinked_targets.map((t: any) => <span key={t.id} className="pill bg-slate-800 text-slate-300">{t.name} · <span className="font-mono">{t.address}</span></span>)}</div>
+        <div className="flex flex-wrap gap-2">{q.data.unlinked_targets.map((t: any) => <span key={t.id} className="pill bg-chip text-slate-300">{t.name} · <span className="font-mono">{t.address}</span></span>)}</div>
       </Card>}
       {edit && <CircuitForm c={edit} onClose={() => { setEdit(null); qc.invalidateQueries({ queryKey: ["wan-circuits"] }); qc.invalidateQueries({ queryKey: ["wan-meta"] }); }} />}
     </div>

@@ -15,7 +15,7 @@ export function useWlGo() {
 
 const ST: Record<string, [string, string]> = {
   up: ["bg-emerald-400", "Up"], down: ["bg-red-500", "Down"], degraded: ["bg-amber-400", "Degraded"], unknown: ["bg-slate-500", "Unknown"],
-  maintenance: ["bg-sky-400", "Maintenance"], disabled: ["bg-slate-600", "Disabled"], auth_failed: ["bg-red-400", "Auth failed"], paused: ["bg-slate-700", "Paused"],
+  maintenance: ["bg-sky-400", "Maintenance"], disabled: ["bg-slate-600", "Disabled"], auth_failed: ["bg-red-400", "Auth failed"], paused: ["bg-chip-strong", "Paused"],
 };
 export function WState({ s }: { s?: string }) {
   const [c, l] = ST[s || "unknown"] || ST.unknown;

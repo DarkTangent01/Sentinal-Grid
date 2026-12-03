@@ -116,7 +116,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
 
   return (
     <aside id="sidebar" aria-label="Sidebar"
-      className={`fixed inset-y-0 left-0 z-40 shrink-0 bg-panel2 border-r border-line flex flex-col transition-[transform,width] duration-200 ease-out
+      className={`fixed inset-y-0 left-0 z-40 shrink-0 bg-nav border-r border-line flex flex-col transition-[transform,width] duration-200 ease-out
         w-60 lg:static lg:translate-x-0 ${rail ? "lg:w-[4rem]" : "lg:w-60"} ${open ? "translate-x-0 shadow-pop" : "-translate-x-full"}`}>
       {/* brand + product switcher */}
       <div className={`relative flex items-center gap-2.5 h-14 px-3.5 border-b border-line ${rail ? "lg:justify-center lg:px-0" : ""}`}>
@@ -133,17 +133,17 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M7 10l5-5 5 5M7 14l5 5 5-5" /></svg></button>}
         {menu && <>
           <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} aria-hidden />
-          <div role="menu" aria-label="Products" className="absolute left-2.5 right-2.5 top-12 z-50 rounded-lg border border-line bg-elevated shadow-pop p-1 animate-pop-in"
+          <div role="menu" aria-label="Products" className="menu absolute left-2.5 right-2.5 top-12 z-50"
             onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}>
-            <div className="eyebrow px-2 py-1.5">Switch product</div>
+            <div className="menu-label">Switch product</div>
             {me.products.map((p) => <button key={p} type="button" role="menuitemradio" aria-checked={p === product} autoFocus={p === others[0]}
-              className={`w-full flex items-center gap-2.5 rounded-md px-2 py-2 text-left text-[13px] hover:bg-slate-800/70 focus-visible:outline-none focus-visible:bg-slate-800/70 ${p === product ? "text-slate-100" : "text-slate-300"}`}
+              className="menu-item py-2"
               onClick={() => sw(p)}>
               <SentinelMark size={20} tone={p} />
               <span className="flex-1 min-w-0">{PRODUCT[p].name}<span className="block text-2xs text-subtle truncate">{PRODUCT[p].kind}</span></span>
-              {p === product && <span className="pill bg-slate-800 text-muted">current</span>}</button>)}
-            <div className="my-1 border-t border-line" />
-            <button type="button" role="menuitem" className="w-full rounded-md px-2 py-1.5 text-left text-xs text-muted hover:bg-slate-800/70 hover:text-slate-200"
+              {p === product && <span className="pill text-muted">current</span>}</button>)}
+            <div className="menu-sep" />
+            <button type="button" role="menuitem" className="menu-item text-xs text-muted"
               onClick={() => { setMenu(false); nav("/select-product"); }}>All products…</button>
           </div></>}
       </div>
@@ -158,7 +158,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
           const gid = `nav-${product}-${g.title.replace(/\W+/g, "-")}`;
           return (
           <div key={g.title}>
-            <button type="button" className={`group/g w-full flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium ${holdsActive ? "text-slate-300" : "text-subtle"} hover:text-slate-200 transition-colors ${rail ? "lg:hidden" : ""}`}
+            <button type="button" className={`group/g w-full flex items-center gap-1 px-2.5 pt-2 pb-1 rounded-md text-[10.5px] font-semibold uppercase tracking-[0.08em] ${holdsActive ? "text-slate-300" : "text-subtle"} hover:text-slate-200 transition-colors ${rail ? "lg:hidden" : ""}`}
               aria-expanded={!isFolded} aria-controls={gid} onClick={() => setGroup(g.title, isFolded)}>
               <span className="flex-1 text-left truncate">{g.title}</span>
               <span className={`opacity-60 group-hover/g:opacity-100 transition-transform duration-150 ${isFolded ? "-rotate-90" : ""}`}>{CHEVRON}</span></button>
@@ -170,7 +170,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
                   <li key={it.to}><span title={it.planned} aria-disabled="true"
                     className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-subtle/70 cursor-not-allowed ${rail ? "lg:justify-center lg:px-0" : ""}`}>
                     <span className="shrink-0">{ICONS[it.icon]}</span><span className={`truncate flex-1 ${rail ? "lg:hidden" : ""}`}>{it.label}</span>
-                    <span className={`pill bg-slate-800 text-subtle ${rail ? "lg:hidden" : ""}`}>planned</span></span></li>);
+                    <span className={`pill bg-chip text-subtle ${rail ? "lg:hidden" : ""}`}>planned</span></span></li>);
                 const n = it.badge ? badges[it.badge] : 0;
                 return (
                 <li key={it.to}>
@@ -178,13 +178,13 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
                     title={rail ? it.label : undefined}
                     className={`group relative flex items-center gap-2.5 rounded-md px-2.5 py-[5px] text-[13px] transition-colors duration-100
                       ${rail ? "lg:justify-center lg:px-0 lg:py-2" : ""}
-                      ${isActive ? "bg-hover text-slate-100 font-medium" : "text-slate-400 hover:bg-hover/60 hover:text-slate-100"}`}>
-                    {isActive && <span className="absolute -left-2 top-2 bottom-2 w-[2px] rounded-r bg-brand-400" aria-hidden />}
-                    <span className={`shrink-0 ${isActive ? "text-slate-100" : "text-subtle group-hover:text-slate-300"}`}>{ICONS[it.icon]}</span>
+                      ${isActive ? "bg-nav-active text-slate-100 font-medium" : "text-slate-400 hover:bg-hover/70 hover:text-slate-100"}`}>
+                    {isActive && <span className="absolute -left-2 top-1.5 bottom-1.5 w-[3px] rounded-r bg-nav-indicator" aria-hidden />}
+                    <span className={`shrink-0 ${isActive ? "text-nav-indicator" : "text-subtle group-hover:text-slate-300"}`}>{ICONS[it.icon]}</span>
                     <span className={`truncate flex-1 ${rail ? "lg:hidden" : ""}`}>{it.label}</span>
                     {n > 0 && (
                       <span aria-label={rail ? undefined : `${n} open`}
-                        className={`rounded bg-slate-800 text-red-400 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 leading-none
+                        className={`rounded-full bg-red-500/15 text-red-400 ring-1 ring-red-500/25 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 leading-none
                           ${rail ? "lg:absolute lg:top-0.5 lg:right-1 lg:px-1" : ""}`}>{n > 99 ? "99+" : n}</span>
                     )}
                   </Link>
@@ -204,7 +204,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
 
       {/* user */}
       <div className={`border-t border-line p-3 flex items-center gap-2.5 ${rail ? "lg:flex-col lg:px-0" : ""}`}>
-        <div className="h-8 w-8 shrink-0 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-xs font-semibold"
+        <div className="h-8 w-8 shrink-0 rounded-full bg-nav-active text-nav-indicator ring-1 ring-line flex items-center justify-center text-xs font-semibold"
           title={`${me.username} (${me.role})`} aria-hidden>{initials}</div>
         <div className={`min-w-0 flex-1 ${rail ? "lg:hidden" : ""}`}>
           <div className="flex items-center gap-1.5">

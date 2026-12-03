@@ -16,9 +16,9 @@ function hits(re: RegExp, filter: (path: string) => boolean = () => true) {
   return out;
 }
 
-// Brand artwork with fixed colours (sign-in and product selector illustrations), and the chart palette definitions.
-// brand identity (logo gradients, the always-dark launch screens) is fixed in both themes by design; charts own their palette
-const HEX_ALLOWED = ["src/pages/Login.tsx", "src/pages/ProductSelect.tsx", "src/components/Chart.tsx", "src/components/Brand.tsx", "src/components/AuthShell.tsx"];
+// Brand mark colours (mid-tones that read on both themes) and the chart palette definitions own their hex values;
+// everything else, the launch screens included, uses theme tokens
+const HEX_ALLOWED = ["src/components/Chart.tsx", "src/components/Brand.tsx"];
 
 describe("UI consistency", () => {
   it("found the component sources", () => {

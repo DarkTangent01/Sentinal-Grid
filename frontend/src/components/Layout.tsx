@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { RangeKey, useGlobal, useLastUpdated, useMe } from "../lib/context";
 import { fmtTime, fmtTimeShort } from "../lib/format";
-import { ThemeToggle } from "../lib/theme";
+import { ThemePref, ThemeToggle, setThemeRemoteSaver, useTheme } from "../lib/theme";
 import { Sidebar, useSidebarCollapsed } from "./Sidebar";
 import { ADMIN, NAV, PRODUCT, Product, activeItem } from "../lib/products";
 
@@ -49,6 +49,7 @@ export function Layout({ children, onLogout, product }: { children: ReactNode; o
   const crumbs = useCrumbs(product);
   const scopeBar = !OWN_FILTERS.some((p) => loc.pathname === p || loc.pathname.startsWith(p + "/")) && !OWN_FILTER_RE.test(loc.pathname);
   useEffect(() => { document.title = crumbs ? `${crumbs.label} · ${PRODUCT[product].name}` : PRODUCT[product].name; }, [crumbs?.label, product]);
+  useThemeSync(me.id, me.theme);
 
   return (
     <div className="flex h-full min-w-0">
@@ -57,11 +58,11 @@ export function Layout({ children, onLogout, product }: { children: ReactNode; o
       <Sidebar me={me} product={product} open={navOpen} collapsed={collapsed} setCollapsed={setCollapsed} onLogout={onLogout} lastIngest={lastIngest} />
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {demo && (
-          <div role="status" className="bg-amber-500/10 border-b border-amber-500/30 text-amber-200 text-xs px-4 py-1.5 flex items-center gap-2">
-            <span className="dot dot-warn" aria-hidden />DEMO MODE — synthetic sanitized events from demo firewalls (source = <b>demo</b>) are present. They are not live telemetry.
+          <div role="status" className="bg-amber-500/10 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center gap-2">
+            <span className="dot dot-warn shrink-0" aria-hidden /><span>DEMO MODE — synthetic sanitized events from demo firewalls (source = <b>demo</b>) are present. They are not live telemetry.</span>
           </div>
         )}
-        <header className="border-b border-line bg-bg sticky top-0 z-20">
+        <header className="border-b border-line bg-panel2 sticky top-0 z-20">
           <div className="flex items-center gap-2 px-3 sm:px-5 h-12">
             <button type="button" className="btn btn-ghost btn-icon lg:hidden" aria-label="Open navigation" aria-controls="sidebar" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>{MENU}</button>
             <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
@@ -71,7 +72,7 @@ export function Layout({ children, onLogout, product }: { children: ReactNode; o
                   <span aria-hidden>/</span></li>
                 {crumbs && <li className="hidden md:flex items-center gap-1.5 text-subtle shrink-0"><span>{crumbs.group}</span><span aria-hidden>/</span></li>}
                 <li className="flex items-center gap-2 min-w-0" aria-current="page">
-                  <span className="font-medium text-slate-100 truncate">{crumbs?.label || PRODUCT[product].name}</span></li>
+                  <span className="font-semibold text-slate-100 truncate">{crumbs?.label || PRODUCT[product].name}</span></li>
               </ol>
             </nav>
             <LastUpdated />
@@ -114,6 +115,30 @@ export function Layout({ children, onLogout, product }: { children: ReactNode; o
       </div>
     </div>
   );
+}
+
+/** Keeps the theme choice on the account, so it follows the user across browsers, sessions and both products.
+ *  The account's saved choice is applied once per browser session (at sign-in / a new tab); after that the choice in
+ *  this browser wins (a reload right after switching must not bring back the older value), and every switch is saved
+ *  back to the account. */
+const SYNCED = "siem.theme.synced";
+function useThemeSync(userId: number, saved: string | undefined) {
+  const { pref, setPref } = useTheme();
+  useEffect(() => {
+    const save = (p: ThemePref) => {
+      fetch("/api/auth/me/preferences", { method: "PUT", keepalive: true, credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(document.cookie.match(/(?:^|; )siem_csrf=([^;]+)/)?.[1] || "") },
+        body: JSON.stringify({ theme: p }) }).catch(() => { /* kept locally */ });
+    };
+    setThemeRemoteSaver(save);
+    let synced = false;
+    try { synced = sessionStorage.getItem(SYNCED) === String(userId); sessionStorage.setItem(SYNCED, String(userId)); } catch { /* ignore */ }
+    if (!synced) {
+      if (saved === "light" || saved === "dark" || saved === "system") { if (saved !== pref) setPref(saved, { persistRemote: false }); }
+      else save(pref);                                  // first time: keep the choice made before it was saved on the account
+    } else if (saved !== pref) save(pref);              // a switch whose save did not finish before a reload
+    return () => setThemeRemoteSaver(null);
+  }, [userId]);  // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/;

@@ -10,7 +10,7 @@ export function Mitre({ m }: { m?: any }) {
     <span className="inline-flex flex-wrap gap-1 items-center">
       <span className="pill" title={m.tactic}>{m.tactic_name || TACTIC_NAMES[m.tactic] || m.tactic}</span>
       {(m.techniques || []).map((t: string) => (
-        <a key={t} className="pill bg-slate-800 text-slate-300 hover:text-slate-100" href={`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`}
+        <a key={t} className="pill bg-chip text-slate-300 hover:text-slate-100" href={`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`}
           target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{t}</a>))}
     </span>
   );
