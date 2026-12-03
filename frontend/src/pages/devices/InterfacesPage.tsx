@@ -13,13 +13,14 @@ import { useMe } from "../../lib/context";
 import { getTimezone } from "../../lib/format";
 import { Card, Drawer, Empty, Kpi, Loading, Pager, SortTh, StatStrip, TableWrap, Time, rowProps, useDebounced } from "../../components/ui";
 import { Bps, Flags, KV, Oper, SeriesChart, Util } from "../switches/common";
+import { type Brand, VendorMark } from "../../components/VendorMark";
 import { BandwidthChart } from "./InterfaceDetail";
 import { RANGE_OPTIONS, SOURCE_LABEL, peakOf, resolveUnit } from "./bandwidth";
 import { KINDS, OPER, PAGE_SIZE, QUICK, STATE_TONE, fmtCount, hasFilters, ifaceQuery, inOut, isStale, selectDevice, sumKnown } from "./interfaces";
 
 type Dev = { id: number; name: string; address: string; vendor: string; model: string; product_line?: string; device_type: string; site: string;
   state: string; monitoring?: string; last_poll_at?: string; last_success_at?: string; poll_interval_seconds?: number;
-  interfaces?: number; up?: number; down?: number; with_errors?: number };
+  interfaces?: number; up?: number; down?: number; with_errors?: number; brand?: Brand };
 
 export function InterfacesPage() {
   const [sp, setSp] = useSearchParams();
@@ -138,8 +139,9 @@ function DevicePicker({ selected, selectedId, onSelect, vendor, type, setVendor,
             className={`flex cursor-pointer items-center gap-3 px-3 py-2 text-sm ${i === active ? "bg-hover" : ""} ${d.id === selectedId ? "ring-1 ring-inset ring-line-strong" : ""}`}
             onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); pick(d); }}>
             <StateDot s={d.state} />
+            <VendorMark brand={d.brand} deviceType={d.device_type} size={26} />
             <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-100">{d.name}</div>
-              <div className="truncate text-2xs text-subtle"><span className="mono">{d.address}</span> · {d.vendor || "unknown"}{d.model ? ` ${d.model}` : ""}
+              <div className="truncate text-2xs text-subtle"><span className="mono">{d.address}</span> · {d.brand?.name || d.vendor || "unknown"}{d.model ? ` ${d.model}` : ""}
                 {d.site ? ` · ${d.site}` : ""}</div></div>
             <div className="text-right text-2xs text-muted whitespace-nowrap">{fmtCount(d.interfaces)} interfaces
               {d.down ? <div className="text-red-300">{d.down} down</div> : null}</div>
@@ -171,9 +173,10 @@ function SelectedDevice({ d }: { d: Dev | null }) {
   return <div className="mt-3 rounded-md border border-line-strong bg-tile px-3 py-2.5" aria-live="polite">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <StateDot s={d.state} />
+      <VendorMark brand={d.brand} deviceType={d.device_type} size={32} />
       <Link to={`/switches/${d.id}`} className="text-base font-semibold text-slate-100 hover:underline">{d.name}</Link>
       <span className="mono text-sm text-muted">{d.address}</span>
-      <span className="pill text-muted">{d.vendor || "unknown vendor"}{d.model ? ` · ${d.model}` : ""}</span>
+      <span className="pill text-muted">{d.brand?.name || d.vendor || "unknown vendor"}{d.model ? ` · ${d.model}` : ""}</span>
       {d.device_type && <span className="pill text-muted">{d.device_type}</span>}
       {d.site && <span className="text-xs text-subtle">{d.site}</span>}
       <span className={`text-xs ${d.state === "up" ? "text-emerald-300" : "text-red-300"}`}>{d.state}</span>
@@ -254,8 +257,9 @@ function InterfaceTable({ query, dev, list, items, q, setQ, setParam, sp, onOpen
           return <tr key={key(x)} {...rowProps(() => onOpen(x))} aria-label={`${x.switch} ${x.name}`}>
             {admin && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${x.switch} ${x.name}`} checked={sel.has(key(x))}
               onChange={() => { const n = new Set(sel); if (n.has(key(x))) n.delete(key(x)); else n.add(key(x)); setSel(n); }} /></td>}
-            {global && <td className="whitespace-nowrap"><span className="text-slate-200">{x.switch}</span>
-              <div className="text-2xs text-subtle mono">{x.device_address}</div></td>}
+            {global && <td className="whitespace-nowrap"><div className="flex items-center gap-2">
+              <VendorMark brand={x.device_brand} deviceType={x.device_type} size={22} />
+              <div><span className="text-slate-200">{x.switch}</span><div className="text-2xs text-subtle mono">{x.device_address}</div></div></div></td>}
             <td className="whitespace-nowrap"><span className="mono text-slate-100">{x.name}</span>
               <div className="text-2xs text-subtle">ifIndex {x.ifindex} · {x.kind || "—"}{x.lag_ifindex ? " member" : ""}{x.monitored === false ? " · alerts off" : ""}</div></td>
             <td className="max-w-[16rem] truncate text-muted" title={x.alias || x.descr}>{x.alias || <span className="text-subtle">{x.descr || "—"}</span>}</td>
@@ -306,7 +310,8 @@ function InterfacePanel({ sid, ifx, inDeviceMode, onClose, onDevice }: { sid: nu
         <Section title="Identity"><KV rows={[
           ["Device", <span key="d">{inDeviceMode ? d.name : <button type="button" className="link" onClick={() => onDevice(d.id)}>{d.name}</button>}
             {" "}<span className="mono text-subtle">{d.address}</span></span>],
-          ["Vendor / model", `${d.vendor || "—"}${d.model ? ` · ${d.model}` : ""}`], ["ifIndex", x.ifindex], ["ifName", <span key="n" className="mono">{x.name}</span>],
+          ["Vendor / model", <span key="v" className="inline-flex items-center gap-2"><VendorMark brand={d.brand} deviceType={d.device_type} size={20} />
+            {d.brand?.name || d.vendor || "—"}{d.model ? ` · ${d.model}` : ""}</span>], ["ifIndex", x.ifindex], ["ifName", <span key="n" className="mono">{x.name}</span>],
           ["ifAlias", x.alias || "—"], ["ifDescr", x.descr || "—"], ["Type", `${x.kind || "—"} · ifType ${x.type ?? "—"}`], ["MAC", <span key="m" className="mono">{x.mac || "—"}</span>]]} /></Section>
         <Section title="Current state"><KV rows={[
           ["Speed", x.speed_bps ? <span key="s"><Bps v={x.speed_bps} /> <span className="text-subtle">({x.speed_source || "reported"})</span></span> : "unknown (not reported)"],

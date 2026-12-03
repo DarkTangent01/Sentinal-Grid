@@ -200,3 +200,42 @@ def catalogue() -> dict:
     return {"enterprises": [e.__dict__ for e in ENTERPRISES], "oid_rules": [r.__dict__ for r in OID_RULES],
             "descr_rules": [r.__dict__ for r in DESCR_RULES], "vendors": list(VENDORS), "device_types": list(DEVICE_TYPES),
             "device_type_labels": DEVICE_TYPE_LABELS, "manufacturers": {str(k): v[0] for k, v in MANUFACTURERS.items()}}
+
+
+# Vendor image key per enterprise number (the UI draws one mark per key). Generic agents (net-snmp, UCD) are not a
+# manufacturer, so they have no key: the device shows its device-type image instead.
+BRAND_KEYS: dict[int, str] = {
+    9: "cisco", 3076: "cisco", 12356: "fortinet", 2636: "juniper", 1991: "ruckus", 25053: "ruckus", 311: "microsoft",
+    6876: "vmware", 318: "apc", 5528: "apc", 534: "eaton", 935: "vertiv", 4555: "socomec", 11: "hpe", 232: "hpe", 47196: "aruba",
+    14823: "aruba", 674: "dell", 6027: "dell", 1602: "canon", 2435: "brother", 367: "ricoh", 1347: "kyocera", 253: "xerox",
+    641: "lexmark", 18334: "konica", 789: "netapp", 6574: "synology", 24681: "qnap", 3375: "f5", 5951: "citrix", 22610: "a10",
+    25461: "paloalto", 2620: "checkpoint", 8741: "sonicwall", 14988: "mikrotik", 41112: "ubiquiti", 10002: "ubiquiti",
+    30065: "arista", 2011: "huawei", 25506: "h3c", 1916: "extreme", 4526: "netgear", 171: "dlink", 11863: "tplink",
+    12325: "pfsense", 2604: "sophos", 43: "3com", 5624: "enterasys", 26543: "ibm", 2: "ibm", 20916: "avtech", 21796: "raritan",
+    13742: "raritan",
+}
+_ADAPTER_NAME = {"cisco": "Cisco", "fortinet": "Fortinet", "juniper": "Juniper", "ruckus": "Ruckus"}
+
+
+def brand(vendor: str, sys_object_id: str, *, vendor_override: str = "", manufacturer: str = "", confidence: str = "") -> dict:
+    """Which vendor image a device gets, from its identification only (never from its name or address).
+
+    Order: administrator vendor override → sysObjectID enterprise number → vendor identified from sysDescr → none.
+    `key` is "" when the device is not identified as a known manufacturer; the UI then shows the device-type image."""
+    if vendor_override in _ADAPTER_NAME:
+        return {"key": vendor_override, "name": _ADAPTER_NAME[vendor_override], "source": "administrator override", "confidence": "override"}
+    ent = enterprise_of(sys_object_id)
+    if ent is not None and ent in BRAND_KEYS:
+        name = MANUFACTURERS.get(ent, (_ADAPTER_NAME.get(BRAND_KEYS[ent], ""), ""))[0]
+        return {"key": BRAND_KEYS[ent], "name": name, "source": f"sysObjectID enterprise {ent}", "confidence": confidence or "vendor"}
+    if vendor in _ADAPTER_NAME:
+        return {"key": vendor, "name": _ADAPTER_NAME[vendor], "source": "sysDescr", "confidence": confidence or "descr"}
+    return {"key": "", "name": manufacturer or "", "source": "not identified" if vendor in ("", "unknown") else "no vendor match",
+            "confidence": confidence or "unknown"}
+
+
+def brand_of(sw) -> dict:
+    """brand() for a Switch row."""
+    ident = (sw.health or {}).get("identity") or {}
+    return brand(sw.vendor or "", sw.sys_object_id or "", vendor_override=sw.vendor_override or "",
+                 manufacturer=ident.get("manufacturer") or "", confidence=sw.id_confidence or "")

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Alert, Switch, SwitchCredential, SwitchEvent, SwitchInterface, SwitchPollRun
 from .poller import intervals_of
 from .rates import GAP, RESET, flag_names
+from .fingerprints import brand_of
 from .registry import GROUPS, coverage, describe
 
 RANGES = {"15m": 900, "1h": 3600, "6h": 21600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -81,7 +82,7 @@ def switch_row(sw: Switch, now: datetime, cred_names: dict[int, dict] | None = N
             "device_type": sw.device_type or "", "device_type_override": sw.device_type_override or "",
             "manufacturer": ((sw.health or {}).get("identity") or {}).get("manufacturer") or "", "fqdn": sw.fqdn or "", "tags": sw.tags or [],
             "icmp_enabled": sw.icmp_enabled, "template_id": sw.template_id, "template": (sw.template_config or {}).get("name"),
-            "health_ups": (sw.health or {}).get("ups"), "health_printer": (sw.health or {}).get("printer")}
+            "health_ups": (sw.health or {}).get("ups"), "health_printer": (sw.health or {}).get("printer"), "brand": brand_of(sw)}
 
 
 SEV = ["informational", "low", "medium", "high", "critical"]

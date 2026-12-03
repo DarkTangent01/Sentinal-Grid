@@ -16,9 +16,9 @@ function hits(re: RegExp, filter: (path: string) => boolean = () => true) {
   return out;
 }
 
-// Brand mark colours (mid-tones that read on both themes) and the chart palette definitions own their hex values;
+// Brand mark colours (ours and the vendor marks; mid-tones that read on both themes) and the chart palette definitions own their hex values;
 // everything else, the launch screens included, uses theme tokens
-const HEX_ALLOWED = ["src/components/Chart.tsx", "src/components/Brand.tsx"];
+const HEX_ALLOWED = ["src/components/Chart.tsx", "src/components/Brand.tsx", "src/components/VendorMark.tsx"];
 
 describe("UI consistency", () => {
   it("found the component sources", () => {

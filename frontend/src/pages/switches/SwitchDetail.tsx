@@ -8,6 +8,7 @@ import { Card, Drawer, Empty, Kpi, Loading, Pager, rowProps, Sev, TableWrap, Tab
 import { Bps, Flags, Fresh, KV, MetricStatus, Oper, RangeSelect, Section, SeriesChart, StateDot, Util, fmtBps, fmtPctOrDash, fmtUptime, fmtWatts, statusTone } from "./common";
 import { EventTable, TYPE_LABEL } from "./SwitchesPage";
 import { SwitchForm } from "./Admin";
+import { VendorMark } from "../../components/VendorMark";
 
 const DeviceAccessTab = lazy(() => import("../nms/Access").then((m) => ({ default: m.DeviceAccessTab })));
 
@@ -35,6 +36,7 @@ export function SwitchDetail() {
   return <div className="space-y-4 min-w-0">
     <div className="flex flex-wrap items-center gap-3">
       <Link to="/switches?tab=inventory" className="link text-sm">← Devices</Link>
+      <VendorMark brand={d.brand} deviceType={d.device_type} size={34} />
       <h1 className="text-lg font-bold">{d.name}</h1><StateDot s={d.state} monitoring={d.monitoring} />
       <span className="text-sm text-muted">{TYPE_LABEL[d.device_type] || "SNMP device"} · {d.manufacturer || d.vendor} {d.model || d.family} · <span className="font-mono">{d.address}</span>
         {d.site && ` · ${d.site}`}{d.template && <span title="Monitoring template"> · {d.template}</span>}</span>

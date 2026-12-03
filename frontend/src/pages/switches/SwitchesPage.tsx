@@ -10,6 +10,7 @@ import { AddSwitch, SwitchSettings } from "./Admin";
 const TemplatesPage = lazy(() => import("../devices/Templates").then((m) => ({ default: m.TemplatesPage })));
 import { Topology } from "./Topology";
 import { L3Topology } from "./L3Topology";
+import { VendorMark } from "../../components/VendorMark";
 
 export const TYPE_LABEL: Record<string, string> = { switch: "Switch", l3switch: "Layer 3 switch", router: "Router", firewall: "Firewall", wlc: "Wireless controller",
   ap: "Access point", server: "Server", linux: "Linux server", windows: "Windows server", printer: "Printer", ups: "UPS", load_balancer: "Load balancer",
@@ -185,7 +186,8 @@ function Inventory({ f }: { f: F }) {
           <td className="font-medium whitespace-nowrap">{r.name}{r.hostname && r.hostname !== r.name && <div className="text-2xs text-muted">{r.hostname}</div>}</td>
           <td className="font-mono text-xs">{r.address}</td>
           <td className="whitespace-nowrap text-muted">{TYPE_LABEL[r.device_type] || (r.vendor === "unknown" ? "—" : "Generic SNMP device")}</td>
-          <td className="whitespace-nowrap">{r.vendor === "unknown" ? <span className="text-muted">not identified yet</span> : <>{r.manufacturer || r.vendor} <span className="text-muted">{r.model || r.family}</span></>}</td>
+          <td className="whitespace-nowrap"><span className="inline-flex items-center gap-2"><VendorMark brand={r.brand} deviceType={r.device_type} size={22} />
+            {r.vendor === "unknown" ? <span className="text-muted">not identified yet</span> : <span>{r.brand?.name || r.manufacturer || r.vendor} <span className="text-muted">{r.model || r.family}</span></span>}</span></td>
           <td className="text-xs">{r.firmware || "—"}</td><td className="text-xs font-mono">{r.serial || "—"}{r.serials.length > 1 && <span className="text-muted"> +{r.serials.length - 1}</span>}</td>
           <td>{r.site || "—"}</td><td className="text-xs">{[r.building, r.floor, r.rack].filter(Boolean).join(" / ") || "—"}{r.role && <div className="text-2xs text-muted">{r.role}</div>}</td>
           <td className="text-xs">{r.snmp_version || "—"}</td><td className="num">{fmtUptime(r.uptime_s)}</td>

@@ -27,7 +27,7 @@ from ..products import site_scope
 from ..switches import bandwidth as B
 from ..switches import poller as P
 from ..switches import templates as T
-from ..switches.fingerprints import DEVICE_TYPE_LABELS, DEVICE_TYPES
+from ..switches.fingerprints import DEVICE_TYPE_LABELS, DEVICE_TYPES, brand_of
 from ..switches.registry import GROUPS
 from ..switches.snmp import SnmpError
 from .deps import audit, ch_dep, csv_safe, current_user, iso, require_admin
@@ -540,11 +540,12 @@ def _iface_query(user: User, *, q=None, site=(), device_id=(), vendor=(), device
 def _dev(sw: Switch) -> dict:
     return {"id": sw.id, "name": sw.name, "address": sw.address, "vendor": sw.vendor, "model": sw.model, "product_line": sw.product_line,
             "device_type": sw.device_type, "site": sw.site, "state": sw.state, "monitoring": sw.monitoring,
-            "last_poll_at": iso(sw.last_poll_at), "last_success_at": iso(sw.last_success_at), "poll_interval_seconds": sw.poll_interval_seconds}
+            "last_poll_at": iso(sw.last_poll_at), "last_success_at": iso(sw.last_success_at), "poll_interval_seconds": sw.poll_interval_seconds, "brand": brand_of(sw)}
 
 
 def _item(r: SwitchInterface, sw: Switch) -> dict:
-    return {**_ifrow(r, sw), "device_type": sw.device_type, "device_address": sw.address, "device_vendor": sw.vendor, "device_state": sw.state}
+    return {**_ifrow(r, sw), "device_type": sw.device_type, "device_address": sw.address, "device_vendor": sw.vendor, "device_state": sw.state,
+            "device_brand": brand_of(sw)}
 
 
 IFACE_SORT = r"^(util|errors|discards|name|traffic|speed|device|changed|ifindex|last_poll|oper|admin)$"
