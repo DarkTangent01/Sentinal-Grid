@@ -38,6 +38,8 @@ class User(Base):
     sites: Mapped[list] = mapped_column(JSON, default=list)
     # Sentinel NMS device-access roles (app/access/rbac.py ROLES); administrators are super administrators implicitly
     nms_roles: Mapped[list] = mapped_column(JSON, default=list)
+    # Sentinel SIM (infrastructure management) roles (app/sim/rbac.py ROLES); administrators are SIM administrators
+    sim_roles: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class Firewall(Base):
@@ -2522,3 +2524,603 @@ class MonitoringSetting(Base):
     value: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_by: Mapped[str] = mapped_column(String(128), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ------------------------------------------------------------------ Sentinel SIM: infrastructure management (docs/SIM_ARCHITECTURE.md)
+# SIM is the source of truth for what the network is (sites, device identity, device types); NMS keeps what it is doing.
+# sim_devices.id is the canonical inventory identity; it links to at most one NMS monitoring target and one firewall.
+class SimRegion(Base):
+    __tablename__ = "sim_regions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("sim_regions.id", ondelete="RESTRICT"), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimSite(Base):
+    __tablename__ = "sim_sites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)        # matched case-insensitively with NMS site strings and User.sites
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    region_id: Mapped[int | None] = mapped_column(ForeignKey("sim_regions.id", ondelete="RESTRICT"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")   # planned | staging | active | decommissioning | retired
+    facility: Mapped[str] = mapped_column(String(128), default="")
+    time_zone: Mapped[str] = mapped_column(String(64), default="")
+    physical_address: Mapped[str] = mapped_column(Text, default="")
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    contact_name: Mapped[str] = mapped_column(String(128), default="")
+    contact_phone: Mapped[str] = mapped_column(String(64), default="")
+    contact_email: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    custom_fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SimLocation(Base):
+    """Building, floor, room or area inside a site (a tree)."""
+    __tablename__ = "sim_locations"
+    __table_args__ = (UniqueConstraint("site_id", "parent_id", "name", name="uq_sim_location"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("sim_locations.id", ondelete="RESTRICT"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16), default="room")       # building | floor | room | area
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimManufacturer(Base):
+    __tablename__ = "sim_manufacturers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimDeviceRole(Base):
+    __tablename__ = "sim_device_roles"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    category: Mapped[str] = mapped_column(String(32), default="other")  # app/sim/catalog.py CATEGORIES
+    color: Mapped[str] = mapped_column(String(7), default="#64748b")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimDeviceType(Base):
+    __tablename__ = "sim_device_types"
+    __table_args__ = (UniqueConstraint("manufacturer_id", "model", name="uq_sim_device_type"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    manufacturer_id: Mapped[int] = mapped_column(ForeignKey("sim_manufacturers.id", ondelete="RESTRICT"), index=True)
+    model: Mapped[str] = mapped_column(String(128))
+    slug: Mapped[str] = mapped_column(String(160), unique=True)
+    part_number: Mapped[str] = mapped_column(String(128), default="")
+    u_height: Mapped[float] = mapped_column(Float, default=1.0)
+    is_full_depth: Mapped[bool] = mapped_column(Boolean, default=True)
+    platform: Mapped[str] = mapped_column(String(64), default="")      # default OS / platform, e.g. FastIron, FortiOS, IOS-XE
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimComponentTemplate(Base):
+    """A port of a device type: interface, console, power port or power outlet. Devices get their components from
+    these (M2)."""
+    __tablename__ = "sim_component_templates"
+    __table_args__ = (UniqueConstraint("device_type_id", "kind", "name", name="uq_sim_component_template"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_type_id: Mapped[int] = mapped_column(ForeignKey("sim_device_types.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))                       # interface | console | power_port | power_outlet
+    name: Mapped[str] = mapped_column(String(64))
+    type: Mapped[str] = mapped_column(String(32), default="")            # e.g. 1000base-t, 10gbase-x-sfpp, rj45, iec-c14
+    mgmt_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+
+
+class SimDevice(Base):
+    __tablename__ = "sim_devices"
+    __table_args__ = (Index("ix_sim_devices_status", "status"), Index("ix_sim_devices_serial", "serial"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    hostname: Mapped[str] = mapped_column(String(255), default="")
+    primary_ip: Mapped[str] = mapped_column(String(64), default="")    # management address (IPAM object in M2)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("sim_locations.id", ondelete="RESTRICT"), nullable=True, index=True)
+    device_type_id: Mapped[int] = mapped_column(ForeignKey("sim_device_types.id", ondelete="RESTRICT"), index=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("sim_device_roles.id", ondelete="RESTRICT"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("sim_devices.id", ondelete="SET NULL"), nullable=True, index=True)
+    serial: Mapped[str] = mapped_column(String(128), default="")
+    asset_tag: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    hardware_revision: Mapped[str] = mapped_column(String(64), default="")
+    firmware: Mapped[str] = mapped_column(String(128), default="")
+    os: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="active")   # app/sim/catalog.py DEVICE_STATUS
+    lifecycle: Mapped[str] = mapped_column(String(16), default="in_service")  # app/sim/catalog.py LIFECYCLE
+    owner: Mapped[str] = mapped_column(String(128), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    custom_fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    rack: Mapped[str] = mapped_column(String(64), default="")           # free-text rack name (M1); rack_id is the rack (M4)
+    rack_id: Mapped[int | None] = mapped_column(ForeignKey("sim_racks.id", ondelete="SET NULL"), nullable=True, index=True)
+    rack_position: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rack_face: Mapped[str] = mapped_column(String(8), default="")       # front | rear
+    nms_device_id: Mapped[int | None] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), unique=True, nullable=True)
+    firewall_id: Mapped[int | None] = mapped_column(ForeignKey("firewalls.id", ondelete="SET NULL"), unique=True, nullable=True)
+    last_discovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SimTag(Base):
+    __tablename__ = "sim_tags"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    color: Mapped[str] = mapped_column(String(7), default="#64748b")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimTagAssignment(Base):
+    __tablename__ = "sim_tag_assignments"
+    __table_args__ = (UniqueConstraint("tag_id", "object_type", "object_id", name="uq_sim_tag_assignment"),
+                      Index("ix_sim_tag_assignments_object", "object_type", "object_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("sim_tags.id", ondelete="CASCADE"), index=True)
+    object_type: Mapped[str] = mapped_column(String(32))
+    object_id: Mapped[int] = mapped_column(Integer)
+
+
+class SimCustomField(Base):
+    __tablename__ = "sim_custom_fields"
+    __table_args__ = (UniqueConstraint("object_type", "name", name="uq_sim_custom_field"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    object_type: Mapped[str] = mapped_column(String(32))                # device | site
+    name: Mapped[str] = mapped_column(String(64))                       # key in the object's custom_fields
+    label: Mapped[str] = mapped_column(String(128), default="")
+    type: Mapped[str] = mapped_column(String(16), default="text")       # text | integer | boolean | date | select | url
+    choices: Mapped[list] = mapped_column(JSON, default=list)
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimChange(Base):
+    """Object change history: one row per create / update / archive / restore / delete / link, written in the same
+    transaction as the change."""
+    __tablename__ = "sim_changes"
+    __table_args__ = (Index("ix_sim_changes_object", "object_type", "object_id"),)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    username: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(16))
+    object_type: Mapped[str] = mapped_column(String(32))
+    object_id: Mapped[int] = mapped_column(Integer)
+    object_repr: Mapped[str] = mapped_column(String(255), default="")
+    changes: Mapped[dict] = mapped_column(JSON, default=dict)          # {field: [before, after]}
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+
+
+# ---------------------------------------------------------------- Sentinel SIM M2-M8 (migration 0045)
+
+class SimTenant(Base):
+    __tablename__ = "sim_tenants"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimVrf(Base):
+    __tablename__ = "sim_vrfs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    rd: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)   # route distinguisher
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    enforce_unique: Mapped[bool] = mapped_column(Boolean, default=True)              # refuse duplicate prefixes / IPs
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimVlanGroup(Base):
+    __tablename__ = "sim_vlan_groups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), nullable=True, index=True)
+    min_vid: Mapped[int] = mapped_column(Integer, default=1)
+    max_vid: Mapped[int] = mapped_column(Integer, default=4094)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimVlan(Base):
+    """A VLAN, in a group or at a site (or global when neither). The VID is unique within its group, else within its
+    site, else among global VLANs (checked by the API)."""
+    __tablename__ = "sim_vlans"
+    __table_args__ = (UniqueConstraint("group_id", "vid", name="uq_sim_vlan_group_vid"), Index("ix_sim_vlans_vid", "vid"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vid: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("sim_vlan_groups.id", ondelete="RESTRICT"), nullable=True, index=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), nullable=True, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    role: Mapped[str] = mapped_column(String(64), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")   # manual | discovered | import
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimPrefix(Base):
+    __tablename__ = "sim_prefixes"
+    __table_args__ = (Index("ix_sim_prefixes_vrf_prefix", "vrf_id", "prefix"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    prefix: Mapped[str] = mapped_column(String(64))                    # normalised network, e.g. 10.20.0.0/16
+    family: Mapped[int] = mapped_column(Integer, default=4)
+    prefix_length: Mapped[int] = mapped_column(Integer)
+    vrf_id: Mapped[int | None] = mapped_column(ForeignKey("sim_vrfs.id", ondelete="RESTRICT"), nullable=True, index=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), nullable=True, index=True)
+    vlan_id: Mapped[int | None] = mapped_column(ForeignKey("sim_vlans.id", ondelete="SET NULL"), nullable=True, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    role: Mapped[str] = mapped_column(String(64), default="")
+    is_pool: Mapped[bool] = mapped_column(Boolean, default=False)       # every address usable (no network / broadcast)
+    mark_utilized: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimIpAddress(Base):
+    __tablename__ = "sim_ip_addresses"
+    __table_args__ = (Index("ix_sim_ip_addresses_vrf_host", "vrf_id", "host"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    address: Mapped[str] = mapped_column(String(64))                   # host with mask, e.g. 10.20.1.5/24
+    host: Mapped[str] = mapped_column(String(45), index=True)          # 10.20.1.5
+    family: Mapped[int] = mapped_column(Integer, default=4)
+    vrf_id: Mapped[int | None] = mapped_column(ForeignKey("sim_vrfs.id", ondelete="RESTRICT"), nullable=True, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    role: Mapped[str] = mapped_column(String(16), default="")
+    interface_id: Mapped[int | None] = mapped_column(ForeignKey("sim_interfaces.id", ondelete="SET NULL"), nullable=True, index=True)
+    dns_name: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimInterface(Base):
+    __tablename__ = "sim_interfaces"
+    __table_args__ = (UniqueConstraint("device_id", "name", name="uq_sim_interface"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("sim_devices.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(64), default="")
+    type: Mapped[str] = mapped_column(String(32), default="")           # 1000base-t, 10gbase-x-sfpp, …
+    kind: Mapped[str] = mapped_column(String(16), default="physical")   # physical | lag | virtual | wireless
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    mgmt_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    mtu: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    speed_mbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mac: Mapped[str] = mapped_column(String(17), default="")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    mode: Mapped[str] = mapped_column(String(16), default="")           # "" | access | tagged | tagged-all
+    untagged_vlan_id: Mapped[int | None] = mapped_column(ForeignKey("sim_vlans.id", ondelete="SET NULL"), nullable=True, index=True)
+    tagged_vlans: Mapped[list] = mapped_column(JSON, default=list)      # sim_vlans ids
+    lag_id: Mapped[int | None] = mapped_column(ForeignKey("sim_interfaces.id", ondelete="SET NULL"), nullable=True, index=True)
+    nms_ifindex: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="manual")   # manual | template | discovered | import
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimPort(Base):
+    """Console port, power port (inlet) or power outlet of a device."""
+    __tablename__ = "sim_ports"
+    __table_args__ = (UniqueConstraint("device_id", "kind", "name", name="uq_sim_port"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("sim_devices.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))                       # console | power_port | power_outlet
+    name: Mapped[str] = mapped_column(String(64))
+    type: Mapped[str] = mapped_column(String(32), default="")
+    maximum_draw: Mapped[int | None] = mapped_column(Integer, nullable=True)      # W (power ports)
+    allocated_draw: Mapped[int | None] = mapped_column(Integer, nullable=True)    # W (power ports)
+    power_feed_id: Mapped[int | None] = mapped_column(ForeignKey("sim_power_feeds.id", ondelete="SET NULL"), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimInventoryItem(Base):
+    """Hardware inside a device: modules, power supplies, fans, transceivers, stack members (ENTITY-MIB)."""
+    __tablename__ = "sim_inventory_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("sim_devices.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16), default="other")
+    part_id: Mapped[str] = mapped_column(String(128), default="")
+    serial: Mapped[str] = mapped_column(String(128), default="", index=True)
+    hw_revision: Mapped[str] = mapped_column(String(64), default="")
+    sw_revision: Mapped[str] = mapped_column(String(128), default="")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimProvider(Base):
+    __tablename__ = "sim_providers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    account: Mapped[str] = mapped_column(String(64), default="")
+    portal_url: Mapped[str] = mapped_column(String(255), default="")
+    noc_contact: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimCircuit(Base):
+    __tablename__ = "sim_circuits"
+    __table_args__ = (UniqueConstraint("provider_id", "cid", name="uq_sim_circuit"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cid: Mapped[str] = mapped_column(String(100))
+    provider_id: Mapped[int] = mapped_column(ForeignKey("sim_providers.id", ondelete="RESTRICT"), index=True)
+    type: Mapped[str] = mapped_column(String(64), default="")           # internet, MPLS, P2P, dark fibre, …
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    commit_rate_kbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    install_date: Mapped[str] = mapped_column(String(10), default="")    # YYYY-MM-DD
+    termination_date: Mapped[str] = mapped_column(String(10), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimCircuitTermination(Base):
+    __tablename__ = "sim_circuit_terminations"
+    __table_args__ = (UniqueConstraint("circuit_id", "term_side", name="uq_sim_circuit_term"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    circuit_id: Mapped[int] = mapped_column(ForeignKey("sim_circuits.id", ondelete="CASCADE"), index=True)
+    term_side: Mapped[str] = mapped_column(String(1))                    # A | Z
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), nullable=True, index=True)
+    port_speed_kbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    xconnect_id: Mapped[str] = mapped_column(String(64), default="")
+    pp_info: Mapped[str] = mapped_column(String(128), default="")        # patch panel / port
+    description: Mapped[str] = mapped_column(String(255), default="")
+
+
+class SimCable(Base):
+    """A documented connection: interface to interface, or interface to a circuit termination."""
+    __tablename__ = "sim_cables"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    a_interface_id: Mapped[int] = mapped_column(ForeignKey("sim_interfaces.id", ondelete="CASCADE"), unique=True)
+    b_interface_id: Mapped[int | None] = mapped_column(ForeignKey("sim_interfaces.id", ondelete="CASCADE"), unique=True, nullable=True)
+    b_termination_id: Mapped[int | None] = mapped_column(ForeignKey("sim_circuit_terminations.id", ondelete="CASCADE"), unique=True, nullable=True)
+    label: Mapped[str] = mapped_column(String(64), default="")
+    type: Mapped[str] = mapped_column(String(16), default="")
+    status: Mapped[str] = mapped_column(String(16), default="connected")
+    color: Mapped[str] = mapped_column(String(7), default="")
+    length: Mapped[float | None] = mapped_column(Float, nullable=True)
+    length_unit: Mapped[str] = mapped_column(String(4), default="m")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimRack(Base):
+    __tablename__ = "sim_racks"
+    __table_args__ = (UniqueConstraint("site_id", "name", name="uq_sim_rack"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    site_id: Mapped[int] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("sim_locations.id", ondelete="RESTRICT"), nullable=True, index=True)
+    facility_id: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    role: Mapped[str] = mapped_column(String(64), default="")
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("sim_tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    u_height: Mapped[int] = mapped_column(Integer, default=42)
+    desc_units: Mapped[bool] = mapped_column(Boolean, default=False)     # unit 1 at the top
+    width: Mapped[int] = mapped_column(Integer, default=19)
+    serial: Mapped[str] = mapped_column(String(64), default="")
+    asset_tag: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimPowerPanel(Base):
+    __tablename__ = "sim_power_panels"
+    __table_args__ = (UniqueConstraint("site_id", "name", name="uq_sim_power_panel"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sim_sites.id", ondelete="RESTRICT"), index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("sim_locations.id", ondelete="RESTRICT"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimPowerFeed(Base):
+    __tablename__ = "sim_power_feeds"
+    __table_args__ = (UniqueConstraint("panel_id", "name", name="uq_sim_power_feed"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    panel_id: Mapped[int] = mapped_column(ForeignKey("sim_power_panels.id", ondelete="RESTRICT"), index=True)
+    rack_id: Mapped[int | None] = mapped_column(ForeignKey("sim_racks.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    type: Mapped[str] = mapped_column(String(16), default="primary")    # primary | redundant
+    supply: Mapped[str] = mapped_column(String(4), default="ac")        # ac | dc
+    phase: Mapped[str] = mapped_column(String(8), default="single")     # single | three
+    voltage: Mapped[int] = mapped_column(Integer, default=230)
+    amperage: Mapped[int] = mapped_column(Integer, default=16)
+    max_utilization: Mapped[int] = mapped_column(Integer, default=80)   # percent
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimDiscoveryJob(Base):
+    """A discovery job: which SIM devices (by site / device, linked to Sentinel NMS) to collect from, what to collect
+    and how often. Discovery reads what NMS already polls; it never scans networks or logs in to devices itself."""
+    __tablename__ = "sim_discovery_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=0)   # 0: run on request only
+    site_ids: Mapped[list] = mapped_column(JSON, default=list)          # [] with device_ids [] = every linked device
+    device_ids: Mapped[list] = mapped_column(JSON, default=list)
+    collect: Mapped[list] = mapped_column(JSON, default=list)           # app/sim/catalog.py DISCOVERY_COLLECT
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SimDiscoveryRun(Base):
+    __tablename__ = "sim_discovery_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("sim_discovery_jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | done | failed
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")  # manual | schedule
+    requested_by: Mapped[str] = mapped_column(String(64), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
+class SimReconChange(Base):
+    """A difference between SIM and what discovery observed, waiting for review. Approving applies it (recorded in
+    sim_changes under the approver); rejecting keeps SIM as it is and stops the same difference being proposed again."""
+    __tablename__ = "sim_recon_changes"
+    __table_args__ = (Index("ix_sim_recon_status_device", "status", "device_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("sim_discovery_runs.id", ondelete="SET NULL"), nullable=True, index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("sim_devices.id", ondelete="CASCADE"), index=True)
+    object_type: Mapped[str] = mapped_column(String(32))                # device | interface | ip_address | vlan | inventory_item | cable
+    object_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    action: Mapped[str] = mapped_column(String(16))                     # create | update | remove
+    key: Mapped[str] = mapped_column(String(255))                       # what is compared, e.g. "interface:Gi1/0/1"
+    current: Mapped[dict] = mapped_column(JSON, default=dict)
+    observed: Mapped[dict] = mapped_column(JSON, default=dict)
+    summary: Mapped[str] = mapped_column(String(255), default="")
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    decided_by: Mapped[str] = mapped_column(String(64), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    error: Mapped[str] = mapped_column(String(255), default="")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sentinel RUM (Real User Monitoring, docs/SENTINEL_RUM_ARCHITECTURE.md). Configuration and error groups live here;
+# browser events live in ClickHouse (rum_events). No other product reads these tables.
+
+class RumApplication(Base):
+    """A monitored web application. app_key is the public identifier the browser SDK sends; it is not a secret."""
+    __tablename__ = "rum_applications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    app_key: Mapped[str] = mapped_column(String(40), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    environments: Mapped[list] = mapped_column(JSON, default=list)       # names accepted at ingestion
+    allowed_origins: Mapped[list] = mapped_column(JSON, default=list)    # https://app.example.com, https://*.example.com
+    sample_rate: Mapped[float] = mapped_column(Float, default=1.0)       # share of sessions recorded (0..1)
+    error_sample_rate: Mapped[float] = mapped_column(Float, default=1.0)  # share of errors kept in recorded sessions
+    privacy: Mapped[dict] = mapped_column(JSON, default=dict)             # rum/model.py PRIVACY_DEFAULTS
+    retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    url_groups: Mapped[list] = mapped_column(JSON, default=list)          # [{"pattern": "/orders/*", "name": "Order"}]
+    thresholds: Mapped[dict] = mapped_column(JSON, default=dict)          # per-application alert parameter overrides
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RumKey(Base):
+    """Ingestion credential (client token). Only its SHA-256 is stored; the token is shown once when created."""
+    __tablename__ = "rum_keys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("rum_applications.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    prefix: Mapped[str] = mapped_column(String(12), default="")
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RumMember(Base):
+    """Who may see an application (viewer) or also configure it (manager). Administrators see every application."""
+    __tablename__ = "rum_members"
+    __table_args__ = (UniqueConstraint("app_id", "user_id", name="uq_rum_member"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("rum_applications.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(16), default="viewer")
+
+
+class RumErrorGroup(Base):
+    """JavaScript errors grouped by fingerprint (kind + normalised message + first application frame)."""
+    __tablename__ = "rum_error_groups"
+    __table_args__ = (UniqueConstraint("app_id", "fingerprint", name="uq_rum_error_group"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("rum_applications.id", ondelete="CASCADE"), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32), default="error")
+    message: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(512), default="")
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    count: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="open")     # open | resolved | ignored
+    last_release: Mapped[str] = mapped_column(String(128), default="")
+    sample_stack: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
+
+
+class RumSourceMap(Base):
+    """A source map for one minified file of one release, used to show original file names and lines in stack traces."""
+    __tablename__ = "rum_sourcemaps"
+    __table_args__ = (UniqueConstraint("app_id", "release", "file_url", name="uq_rum_sourcemap"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("rum_applications.id", ondelete="CASCADE"), index=True)
+    release: Mapped[str] = mapped_column(String(128))
+    file_url: Mapped[str] = mapped_column(String(512))     # path of the minified file, e.g. /assets/index-abc.js
+    content: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by: Mapped[str] = mapped_column(String(64), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

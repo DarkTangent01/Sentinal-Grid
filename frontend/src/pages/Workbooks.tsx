@@ -5,7 +5,7 @@ import { api, qs } from "../lib/api";
 import { useGlobal } from "../lib/context";
 import { fmtAgo } from "../lib/format";
 import { runSearch, searchBody } from "../lib/search";
-import { Card, Empty, Loading, Modal } from "../components/ui";
+import { Card, Empty, Loading, Modal, useOwnPageHeader } from "../components/ui";
 import { ResultView, Viz, VIZ_OPTIONS } from "../components/ResultView";
 
 interface Panel { id: string; title: string; query: string; viz: Viz; width: number; range?: string | null }
@@ -50,6 +50,7 @@ export function Workbooks() {
 }
 
 export function WorkbookView() {
+  useOwnPageHeader();   // draws its own <h1>
   const { id = "" } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -126,7 +127,7 @@ export function WorkbookView() {
 
 function PanelCard({ wb, p, range, editing, onEdit, onRemove, onUp, onDown }: { wb: string; p: Panel; range: string; editing: boolean;
   onEdit: () => void; onRemove: () => void; onUp: () => void; onDown: () => void }) {
-  const g = useGlobal();
+  const g = useGlobal(["range", "firewall", "site", "refresh"]);
   const nav = useNavigate();
   const body = searchBody(g.params, p.query, range);
   const q = useQuery({ queryKey: ["wb-panel", wb, p.id, body], queryFn: () => runSearch(body), enabled: !!p.query, staleTime: 60_000,

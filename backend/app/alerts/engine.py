@@ -76,6 +76,9 @@ class Product:
     severity_context: object = None
     admission: object = None
     after_run: object = None
+    # a standalone product (Sentinel RUM) runs only when asked for by name: its own worker loop evaluates it, so the
+    # combined pass (product=None) and the SIEM correlation step never see its alerts
+    standalone: bool = False
 
     @cached_property
     def mitre(self) -> dict:
@@ -100,7 +103,7 @@ def register(name: str, *, rules: dict, defaults: list, **hooks) -> Product:
 def _products(product: str | None) -> list[Product]:
     if not PRODUCTS:
         raise RuntimeError("no alert rules are registered: import alerts.siem and/or alerts.nms (or alerts.combined)")
-    return [PRODUCTS[product]] if product else list(PRODUCTS.values())
+    return [PRODUCTS[product]] if product else [p for p in PRODUCTS.values() if not p.standalone]
 
 
 def product_of(key: str) -> Product | None:

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { Card, Empty, Modal, TableWrap, Time } from "../../components/ui";
@@ -19,7 +19,13 @@ function invalidate(qc: ReturnType<typeof useQueryClient>) {
 
 export function AddSwitch() {
   const [open, setOpen] = useState(false);
-  return <>{<button className="btn btn-primary" onClick={() => setOpen(true)}>Add device</button>}{open && <AddDevice onClose={() => setOpen(false)} />}</>;
+  // Registration hand-off from Sentinel SIM (/switches?register=1&name=…&address=…): opens the add form prefilled; the
+  // operator still picks the credential, tests and saves here, so NMS keeps ownership of monitoring targets.
+  const [sp, setSp] = useSearchParams();
+  const reg = sp.get("register") === "1" ? Object.fromEntries(["name", "address", "site", "rack", "role"].map((k) => [k, sp.get(k) || ""])) : null;
+  const closeReg = () => { const n = new URLSearchParams(sp); ["register", "name", "address", "site", "rack", "role"].forEach((k) => n.delete(k)); setSp(n, { replace: true }); };
+  return <>{<button className="btn btn-primary" onClick={() => setOpen(true)}>Add device</button>}{open && <AddDevice onClose={() => setOpen(false)} />}
+    {reg && <SwitchForm sw={null} initial={{ ...reg, notes: "Registered from Sentinel SIM" }} onClose={closeReg} />}</>;
 }
 
 /** Create / edit a switch. "Test" probes the device (connectivity, credentials, vendor / model, supported metrics) without storing anything. */

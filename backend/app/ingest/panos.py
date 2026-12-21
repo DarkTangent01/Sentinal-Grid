@@ -38,10 +38,6 @@ LEVEL = {"informational": "information", "low": "notice", "medium": "warning", "
 FORTIOS_CONFIG_CHANGE = "0100044547"
 
 
-class NotPanos(ValueError):
-    pass
-
-
 def detect(line: str) -> tuple[str, list[str]] | None:
     """(device hostname from the syslog header, CSV fields) when the line is a PAN-OS CSV record, else None."""
     if "," not in line or not _QUICK.search(line):

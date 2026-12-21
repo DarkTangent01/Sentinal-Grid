@@ -317,10 +317,13 @@ BSN = ["bsnMobileStationIpAddress", "bsnMobileStationAPMacAddr", "bsnMobileStati
        "bsnMobileStationReasonCode", "bsnMobileStationProtocol", "bsnMobileStationVlanId", "bsnMobileStationUserName"]
 STATS = ["bsnMobileStationRSSI", "bsnMobileStationSnr", "bsnMobileStationBytesReceived", "bsnMobileStationBytesSent"]
 # When the controller answers the CISCO-LWAPP client table, these AIRESPACE columns only repeat it (SSID, status, reason,
-# user name, AP MAC): they are not walked, which cuts the decoding work of a client poll by about a quarter (pyasn1 BER
+# user name): they are not walked, which cuts the decoding work of a client poll by about a quarter (pyasn1 BER
 # decoding is the poller's CPU, docs/performance). bsnMobileStationIpAddress stays: cldcClientIPAddress is an InetAddress
-# octet string that 9800 releases often leave empty.
-BSN_WITH_CLD = ["bsnMobileStationIpAddress", "bsnMobileStationAPIfSlotId", "bsnMobileStationProtocol", "bsnMobileStationVlanId"]
+# octet string that 9800 releases often leave empty. bsnMobileStationAPMacAddr stays too: it is the AP's base radio MAC,
+# the index of the AP tables, while cldcApMacAddress on Catalyst 9800 is another address of the AP that matches no AP
+# row (every client was left without an AP and a site).
+BSN_WITH_CLD = ["bsnMobileStationIpAddress", "bsnMobileStationAPMacAddr", "bsnMobileStationAPIfSlotId", "bsnMobileStationProtocol",
+                "bsnMobileStationVlanId"]
 
 
 async def collect_clients(ctx: Ctx, max_rows: int = 20_000) -> dict:
@@ -337,15 +340,22 @@ async def collect_clients(ctx: Ctx, max_rows: int = 20_000) -> dict:
             d["_src"].add(src)
             d.update(r)
     out = {}
+    cld = bool(c1.get("cldcClientStatus"))
     for m, r in merged.items():
+        # with the CISCO-LWAPP table answering, it is the list of associated clients: a station only in the AIRESPACE
+        # tables (no status, SSID or WLAN) is one still associating or already gone, not a client
+        if cld and "CISCO-LWAPP-DOT11-CLIENT-MIB" not in r["_src"]:
+            continue
         cld_if = enum("cldcIfType", r.get("cldcIfType"))
         proto = enum("bsnMobileStationProtocol", r.get("bsnMobileStationProtocol"))
         apm = r.get("cldcApMacAddress") if isinstance(r.get("cldcApMacAddress"), bytes) else r.get("bsnMobileStationAPMacAddr")
+        base = r.get("bsnMobileStationAPMacAddr")
         roam = r.get("cldcClientApRoamMacAddress")
         ip = r.get("cldcClientIPAddress") if isinstance(r.get("cldcClientIPAddress"), str) else r.get("bsnMobileStationIpAddress")
         rssi, snr = num(r.get("bsnMobileStationRSSI")), num(r.get("bsnMobileStationSnr"))
         out[m] = {
             "mac": m, "ip": ip if isinstance(ip, str) and ip != "0.0.0.0" else "", "ap_mac": mac(apm) if isinstance(apm, bytes) else "",
+            "ap_base_mac": mac(base) if isinstance(base, bytes) and any(base) else "",
             "slot": num(r.get("bsnMobileStationAPIfSlotId")), "band": BAND_CLD.get(cld_if) or BAND_PROTO.get(proto, ""), "protocol": proto,
             "ssid": text(r.get("cldcClientSSID")) or text(r.get("bsnMobileStationSsid")), "wlan_profile": text(r.get("cldcClientWlanProfileName")),
             "vlan": num(r.get("cldcClientAccessVLAN")) if num(r.get("cldcClientAccessVLAN")) else num(r.get("bsnMobileStationVlanId")),

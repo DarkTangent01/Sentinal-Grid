@@ -257,6 +257,12 @@ deploy_recreate() {  # service tag — stop, start the new version, health-gate,
   record "$svc" "$old" "$tag" ok "$d" "replaced; interruption about ${d} s or less"
   log "$svc: now on $tag (${d} s)"
   case "$svc" in syslog|ingress) ./scripts/fix-syslog-conntrack.sh >/dev/null 2>&1 || true;; esac
+  # services whose UDP ports Docker publishes directly: drop connection-tracking entries that still point at the old
+  # container, or senders with a fixed source port (sFlow agents, trap senders) stay black-holed
+  case "$svc" in
+    flows) ./scripts/fix-udp-conntrack.sh flows 6343 2055 4739 >/dev/null 2>&1 || true;;
+    traps) ./scripts/fix-udp-conntrack.sh traps 162 >/dev/null 2>&1 || true;;
+  esac
 }
 
 ui_release_of() { dc run --rm --no-deps -T ui-release --list 2>/dev/null | sed -n 's/^current: //p'; }

@@ -1,83 +1,45 @@
-import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
-import { api } from "../lib/api";
-import { AUTH, AuthShell, Spinner } from "../components/AuthShell";
-import { PRODUCT_TAGLINE, SentinelLogo, SentinelTile } from "../components/Brand";
-
-const EYE = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>;
-const EYE_OFF = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-  <path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>;
-const ALERT = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 mt-0.5">
-  <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg>;
+/** Sentinel sign-in: one account for Grid, NMS, SIM and RUM. Branding on the left, the sign-in card on the right
+ *  (card first on small screens). Authentication itself is LoginForm → POST /api/auth/login; App reloads /auth/me. */
+import { useEffect } from "react";
+import { AuthFooter, AuthHeader } from "../components/auth/AuthChrome";
+import { LoginForm } from "../components/auth/LoginForm";
+import { PlatformIllustration, WaveField } from "../components/branding/PlatformIllustration";
+import { ProductCard } from "../components/branding/ProductCard";
+import { ALL_PRODUCTS } from "../lib/products";
 
 export function Login({ onLogin }: { onLogin: () => void }) {
-  const [u, setU] = useState("");
-  const [p, setP] = useState("");
-  const [show, setShow] = useState(false);
-  const [caps, setCaps] = useState(false);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
   useEffect(() => { document.title = "Sign in · Sentinel"; }, []);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true); setErr("");
-    try {
-      await api("/auth/login", { method: "POST", body: { username: u, password: p } });
-      onLogin();
-    } catch (x) { setErr((x as Error).message || "Sign-in failed"); } finally { setBusy(false); }
-  }
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => setCaps(e.getModifierState?.("CapsLock") ?? false);
   return (
-    <AuthShell>
-      <div className="min-h-screen mx-auto max-w-6xl px-5 sm:px-8 py-8 flex flex-col">
-        <header className="flex items-center"><SentinelLogo size={30} /></header>
-        <div className="flex-1 grid items-center gap-10 lg:grid-cols-[1.1fr_minmax(0,26rem)] py-10">
-          <section className="hidden lg:block max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-subtle">Sentinel platform</p>
-            <h1 className="mt-3 text-[2.25rem] leading-[1.1] font-semibold tracking-[-0.03em] text-slate-100">
-              One view of your network<br />and its security.</h1>
-            <p className="mt-4 text-[15px] leading-relaxed text-muted max-w-md">Monitor infrastructure, traffic and wireless, and detect, investigate
-              and respond to threats — with one sign-in.</p>
-            <div className="mt-8 grid gap-3 sm:grid-cols-2 max-w-lg">
-              {(["nms", "grid"] as const).map((pr) => (
-                <div key={pr} className="rounded-xl border border-line bg-panel p-4">
-                  <div className="flex items-center gap-2.5"><SentinelTile size={30} tone={pr} />
-                    <span className="font-semibold text-slate-100">Sentinel <span className={pr === "nms" ? "text-indigo-400" : "text-teal-400"}>{pr === "nms" ? "NMS" : "Grid"}</span></span></div>
-                  <p className="mt-2 text-xs text-muted">{PRODUCT_TAGLINE[pr]}</p>
-                </div>))}
-            </div>
+    <div className="relative min-h-full w-full overflow-x-hidden bg-bg text-slate-100">
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_36rem_at_0%_0%,rgb(37_99_235/0.07),transparent_70%)]" />
+      <WaveField className="pointer-events-none absolute bottom-0 left-0 hidden h-[44vh] w-[70vw] lg:block" />
+
+      <div className="relative mx-auto flex min-h-screen max-w-[1360px] flex-col px-5 py-5 sm:px-10 sm:py-7 lg:px-16">
+        <AuthHeader />
+
+        <main className="grid flex-1 items-center gap-10 py-8 lg:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] lg:gap-10 lg:py-6 xl:gap-14">
+          <section className="order-2 lg:order-1" aria-labelledby="platform-heading">
+            <p className="text-[13px] font-semibold uppercase tracking-[0.16em] text-brand-400">Sentinel platform</p>
+            <h2 id="platform-heading" className="mt-3 max-w-[680px] text-[28px] font-bold leading-[1.18] tracking-[-0.025em] text-slate-100 sm:text-[32px] xl:text-[35px] 2xl:text-[38px]">
+              Security, network and infrastructure operations in one platform.
+            </h2>
+            <p className="mt-4 max-w-[540px] text-[16px] leading-relaxed text-muted sm:text-[17px]">
+              Four products, one sign-in. Access the complete Sentinel workspace with a unified experience.
+            </p>
+            <ul className="mt-7 grid max-w-[720px] gap-4 sm:auto-rows-fr sm:grid-cols-2" aria-label="Sentinel products">
+              {ALL_PRODUCTS.map((p) => <li key={p} className="flex"><ProductCard product={p} /></li>)}
+            </ul>
+            {/* decorative: only where the screen is tall enough to show it without pushing the footer off screen */}
+            <PlatformIllustration className="mt-2 hidden h-auto w-full max-w-[440px] [@media(min-width:1024px)_and_(min-height:860px)]:block 2xl:max-w-[520px]" />
           </section>
 
-          <form onSubmit={submit} className={`${AUTH.card} p-7 sm:p-8 w-full max-w-md mx-auto lg:mx-0 space-y-5`} aria-describedby={err ? "login-error" : undefined}>
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-slate-100">Sign in</h2>
-              <p className="mt-1 text-sm text-muted">One account for Sentinel NMS and Sentinel Grid.</p>
-            </div>
-            <div>
-              <label className={AUTH.label} htmlFor="login-user">Username</label>
-              <input id="login-user" className={AUTH.input} value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" spellCheck={false}
-                aria-invalid={!!err} />
-            </div>
-            <div>
-              <label className={AUTH.label} htmlFor="login-pass">Password</label>
-              <div className="relative">
-                <input id="login-pass" className={`${AUTH.input} pr-11`} type={show ? "text" : "password"} value={p} onChange={(e) => setP(e.target.value)}
-                  onKeyUp={onKey} onKeyDown={onKey} autoComplete="current-password" aria-invalid={!!err} />
-                <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted hover:text-slate-100 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--focus))]">
-                  {show ? EYE_OFF : EYE}</button>
-              </div>
-              {caps && <p className="mt-1.5 text-xs text-amber-400" role="status">Caps Lock is on</p>}
-            </div>
-            {err && <div id="login-error" role="alert" className="flex gap-2 rounded-lg border border-red-500/40 bg-transparent px-3 py-2.5 text-sm text-red-300">{ALERT}{err}</div>}
-            <button type="submit" className={AUTH.primary} disabled={busy || !u || !p}>{busy && <Spinner />}{busy ? "Signing in…" : "Sign in"}</button>
-          </form>
-        </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
-          <span>Authorized personnel only. All activity is audited.</span>
-          <span>© Sentinel</span>
-        </footer>
+          <div className="order-1 flex justify-center lg:order-2 lg:justify-end">
+            <LoginForm onLogin={onLogin} />
+          </div>
+        </main>
+
+        <AuthFooter />
       </div>
-    </AuthShell>
+    </div>
   );
 }

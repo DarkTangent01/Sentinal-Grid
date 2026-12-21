@@ -6,7 +6,7 @@ data is present.
 """
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +15,13 @@ from ..db.models import Firewall, Switch, SwitchInterface, User
 from ..db.pg import get_session
 from .deps import ch_dep, current_user
 
-router = APIRouter(prefix="/api/nms/flows", tags=["nms-flows"])
+def _deprecated(response: Response) -> None:
+    """Legacy API kept for compatibility (docs/API_CLEANUP_PLAN.md): the traffic API replaces it."""
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = '</api/nms/traffic/overview>; rel="successor-version"'
+
+
+router = APIRouter(prefix="/api/nms/flows", tags=["nms-flows"], dependencies=[Depends(_deprecated)])
 RANGES = {"1h": (1, 60), "6h": (6, 300), "24h": (24, 3600), "7d": (168, 3600), "30d": (720, 21600)}
 PROTO = {1: "ICMP", 6: "TCP", 17: "UDP", 47: "GRE", 50: "ESP", 58: "ICMPv6", 89: "OSPF", 112: "VRRP"}
 SERVICES = {20: "ftp-data", 21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "dns", 67: "dhcp", 68: "dhcp", 69: "tftp", 80: "http", 88: "kerberos",

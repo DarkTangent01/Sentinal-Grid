@@ -60,4 +60,21 @@ describe("UI consistency", () => {
   it("status colours have a single definition", () => {
     expect(hits(/STATE_HEX|\b(up|down|degraded): "#[0-9a-fA-F]/)).toEqual([]);
   });
+
+  it("one page header and one dialog overlay for every product", () => {
+    // page titles: PageHeader (components/ui.tsx); product-specific header components are aliases of it
+    expect(hits(/className="page-title"|<h1 className="text-lg font-semibold tracking-tight/, (p) => p !== "src/components/ui.tsx")).toEqual([]);
+    // overlays: Modal / Drawer / ConfirmDialog (focus trap, Escape, focus restore); the sidebar and header own theirs
+    expect(hits(/className="fixed inset-0/, (p) => !["src/components/ui.tsx", "src/components/Layout.tsx", "src/components/Sidebar.tsx"].includes(p))).toEqual([]);
+  });
+
+  it("a page that draws its own <h1> tells the shell (no duplicate automatic title)", () => {
+    const shell = ["src/components/ui.tsx", "src/pages/Login.tsx", "src/pages/ProductSelect.tsx"];   // outside the shell
+    expect(files.filter((f) => f.path.startsWith("src/pages/") && !shell.includes(f.path) && /<h1/.test(f.text) && !/useOwnPageHeader\(\)/.test(f.text))
+      .map((f) => f.path)).toEqual([]);
+  });
+
+  it("navigation lives in lib/navigation, one file per product", () => {
+    expect(hits(/: NavGroup\[\] = \[/, (p) => !p.startsWith("src/lib/navigation/"))).toEqual([]);
+  });
 });

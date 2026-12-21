@@ -5,13 +5,14 @@ import { Fragment, ReactNode, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, downloadUrl } from "../../lib/api";
-import { fmtBytes, fmtNum } from "../../lib/format";
+import { fmtBytes, fmtDuration, fmtNum } from "../../lib/format";
 import { TimeChart, TopBar } from "../../components/charts";
 import { Bar, Card, Drawer, Empty, Kpi, Loading, Pager, SortTh, StatStrip, TableWrap, Tabs, Time, rowProps } from "../../components/ui";
 import { fmtBps } from "../switches/common";
 import { CONFIDENCE, DIRECTIONS, RANGES, TABS, TabKey, TrafficFilters, activeFilterCount, apiParams, directionLabel, pivot, readFilters, withFilters } from "./traffic/model";
 import { CollectorsTab, DetectionsTab, RulesTab, SettingsTab } from "./TrafficConfig";
 import { NetworkContext } from "../../components/NetworkContext";
+import { PatternsTab, ThroughputCard, TrafficMapTab } from "./traffic/Visuals";
 
 export type Opts = { devices: { exporter: string; name: string; site: string; kind: string }[]; sites: string[]; vlans: number[]; zones: string[];
   categories: string[]; applications: string[]; protocols: { proto: number; name: string }[];
@@ -78,6 +79,8 @@ export function TrafficPage() {
     {(tab === "sources" || tab === "destinations") && <Talkers key={tab} side={tab} nav={nav} sp={sp} setSp={setSp} />}
     {tab === "conversations" && <Conversations nav={nav} sp={sp} setSp={setSp} />}
     {tab === "flows" && <Flows nav={nav} sp={sp} setSp={setSp} />}
+    {tab === "map" && <TrafficMapTab nav={nav} />}
+    {tab === "patterns" && <PatternsTab nav={nav} />}
     {tab === "devices" && <Devices nav={nav} />}
     {tab === "vlans" && <Vlans nav={nav} />}
     {tab === "interfaces" && <Interfaces nav={nav} />}
@@ -162,7 +165,8 @@ function Overview({ nav }: { nav: Nav }) {
       </div>
       <div className="card px-4 py-3">
         <StatStrip items={([
-          ["Packets", fmtNum(k.packets)],
+          ["Packets", <span title={`average ${fmtNum(k.avg_pps ?? 0)} packets/s`}>{fmtNum(k.packets)}</span>],
+          ["Packets/s (avg)", fmtNum(k.avg_pps ?? 0)],
           ["Flow records", <button type="button" className="link" onClick={() => go({ tab: "flows" })}>{fmtNum(k.flows)}</button>],
           ["Sources", <button type="button" className="link" onClick={() => go({ tab: "sources" })}>{fmtNum(k.sources)}</button>],
           ["Destinations", <button type="button" className="link" onClick={() => go({ tab: "destinations" })}>{fmtNum(k.destinations)}</button>],
@@ -172,9 +176,13 @@ function Overview({ nav }: { nav: Nav }) {
           ["Outbound", <button type="button" className="link" onClick={() => go({ tab: "conversations", direction: "outbound" })}>{fmtBytes(k.outbound)}</button>],
           ["Internal (east-west)", <button type="button" className="link" onClick={() => go({ tab: "conversations", direction: "east_west" })}>{fmtBytes(k.internal)}</button>],
           ["External", fmtBytes(k.external)],
+          ...(q.data.transport ? ([["tcp", "TCP", "6"], ["udp", "UDP", "17"], ["icmp", "ICMP / ICMPv6", ""], ["other", "Other IP protocols", ""]] as const).map(([key, label, proto]) =>
+            [label, proto ? <button type="button" className="link" onClick={() => go({ tab: "conversations", proto })}>{fmtBytes(q.data.transport[key].bytes)}</button>
+              : fmtBytes(q.data.transport[key].bytes)] as [string, ReactNode]) : []),
         ] as [string, ReactNode][])} />
       </div>
       {q.data.notes?.length > 0 && <ul className="text-2xs text-muted list-disc pl-5">{q.data.notes.map((x: string) => <li key={x}>{x}</li>)}</ul>}
+      <ThroughputCard nav={nav} />
       <Card title="Traffic trend" right={<select aria-label="Split by" className="input py-0.5 text-xs" value={by} onChange={(e) => setBy(e.target.value)}>
         <option value="none">Total</option><option value="app">By application</option><option value="direction">By direction</option>
         <option value="category">By category</option><option value="proto">By protocol</option></select>}>
@@ -368,14 +376,18 @@ function Flows({ nav, sp, setSp }: { nav: Nav; sp: URLSearchParams; setSp: (s: U
   return <Card bodyClass="p-0" title="Flow records (newest first)">
     <Loading q={q} />
     {q.data && (!q.data.items.length ? <Empty text="No flow records match these filters." /> : <TableWrap maxH="max-h-[42rem]"><table className="tbl"><thead><tr>
-      <th>Time</th><th>Device</th><th>In → out</th><th>Source</th><th>Destination</th><th>Proto</th><th>Application</th><th>Evidence</th><th className="num">Bytes</th>
-      <th className="num">Packets</th><th>VLAN</th><th>Telemetry</th></tr></thead>
+      <th>Time</th><th className="num">Duration</th><th>Device</th><th>In → out</th><th>Source</th><th>Destination</th><th>Proto</th><th>Application</th><th>Evidence</th>
+      <th className="num">Bytes</th><th className="num">Packets</th><th>VLAN</th><th>DSCP</th><th>Telemetry</th></tr></thead>
       <tbody>{q.data.items.map((r: any, i: number) => <tr key={i}>
-        <td className="text-xs whitespace-nowrap"><Time v={r.ts} /></td><td className="text-xs">{r.device}</td><td className="text-xs font-mono">{r.in_if} → {r.out_if}</td>
-        <td className="font-mono text-xs"><Ip ip={r.src_ip} nav={nav} />:{r.src_port}{r.src_mac && <span className="text-2xs text-muted block">{r.src_mac}</span>}</td>
-        <td className="font-mono text-xs"><Ip ip={r.dst_ip} nav={nav} />:{r.dst_port}</td><td className="text-xs">{r.proto_name}</td>
+        <td className="text-xs whitespace-nowrap"><Time v={r.ts} /></td>
+        <td className="num text-xs" title={r.flow_start ? `started ${r.flow_start}` : "the export carries no start time (sFlow sample, or under 1 s)"}>{r.duration_s == null ? "—" : fmtDuration(r.duration_s)}</td>
+        <td className="text-xs">{r.device}{r.flow_dir && <span className="text-2xs text-muted block">{r.flow_dir}</span>}</td><td className="text-xs font-mono">{r.in_if} → {r.out_if}</td>
+        <td className="font-mono text-xs"><Ip ip={r.src_ip} nav={nav} />{!r.icmp && `:${r.src_port}`}{r.src_mac && <span className="text-2xs text-muted block">{r.src_mac}</span>}</td>
+        <td className="font-mono text-xs"><Ip ip={r.dst_ip} nav={nav} />{!r.icmp && `:${r.dst_port}`}</td>
+        <td className="text-xs">{r.proto_name}{r.icmp && <span className="text-2xs text-muted block" title={`type ${r.icmp.type} code ${r.icmp.code}`}>{r.icmp.name}</span>}</td>
         <td className="text-xs">{r.app} <Conf c={r.confidence} /></td><td className="text-2xs">{r.l7 || (r.tcp_flags ? `TCP flags 0x${r.tcp_flags.toString(16)}` : "—")}</td>
         <td className="num">{fmtBytes(r.bytes)}</td><td className="num">{fmtNum(r.packets)}</td><td className="text-xs">{r.vlan ?? "—"}</td>
+        <td className="text-xs" title={`ToS 0x${(r.tos || 0).toString(16)}`}>{r.tos ? r.dscp_name : "—"}</td>
         <td className="text-2xs">{r.version}{r.estimated ? ` · 1:${r.sampling} estimate` : " · exact"}</td></tr>)}</tbody></table></TableWrap>)}
     {q.data && <Pager page={s.page} size={100} hasMore={q.data.items.length === 100} onPage={s.setPage} />}
   </Card>;

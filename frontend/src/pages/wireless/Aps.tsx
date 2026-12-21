@@ -95,7 +95,7 @@ export function ApDrawer({ id, onClose }: { id: number; onClose: () => void }) {
                 {d.switch_port.port.access_vlan != null && <>, VLAN {d.switch_port.port.access_vlan}</>}{d.switch_port.port.crc_delta ? <span className="text-amber-300">, {d.switch_port.port.crc_delta} CRC errors</span> : null}</div>
                 : <div className="text-muted">Port {d.switch_port.cdp.port} was not found in that switch's interface list.</div>}</>}</div>}</Card>
         {d.alerts.length > 0 && <Card title="Active alerts" bodyClass="p-0"><TableWrap><table className="tbl"><tbody>{d.alerts.map((x: any) =>
-          <tr key={x.id}><td><Link className="link" to={`/alerts?id=${x.id}`}>{x.name}</Link></td><td className="text-xs"><Time v={x.last_seen} /></td></tr>)}</tbody></table></TableWrap></Card>}
+          <tr key={x.id}><td><Link className="link" to={`/alerts?product=nms&id=${x.id}`}>{x.name}</Link></td><td className="text-xs"><Time v={x.last_seen} /></td></tr>)}</tbody></table></TableWrap></Card>}
         <button className="btn" onClick={() => go("troubleshoot", { scenario: a.state === "down" ? "ap_offline" : "poor_performance", ap: a.id })}>Troubleshoot this AP</button>
       </>}
       {tab === "radios" && <><RadioTable rows={d.radios} />

@@ -1,4 +1,4 @@
-"""Import contract between Sentinel Grid (SIEM) and Sentinel NMS (docs/architecture/MODULE_OWNERSHIP_MATRIX.md).
+"""Import contract between Sentinel Grid (SIEM), Sentinel NMS, Sentinel SIM and Sentinel RUM (docs/architecture/MODULE_OWNERSHIP_MATRIX.md).
 
 - grid modules never import nms modules, and nms modules never import grid modules;
 - shared modules (platform package, frameworks, auth, database layer) import neither product;
@@ -29,13 +29,15 @@ GRID = {
 }
 NMS = {
     "access", "bgp", "bgp_analysis", "configs", "drift", "flows", "fortigate", "fwhealth", "hardening", "iac", "icmp", "isp",
-    "netcompliance", "nms", "paloalto", "playbooks", "policy", "register", "selfmon", "snmp_profiles", "snmp_traps",
+    "fgt_mcp", "netcompliance", "nms", "paloalto", "playbooks", "policy", "register", "selfmon", "snmp_profiles", "snmp_traps",
     "switches", "tacacs", "traffic", "vpnmon", "wan", "wan_alerts", "wan_metrics", "wireless",
     "alerts.nms",
     "api.access", "api.configs", "api.firewalls", "api.flows", "api.hardening", "api.iac", "api.isp", "api.netcompliance",
     "api.netops", "api.nms", "api.playbooks", "api.policies", "api.snmp", "api.switches", "api.devices", "api.tacacs", "api.traffic", "api.wan",
     "api.wireless", "api.wireless_analytics", "api.wireless_integrations", "api.wireless_rf",
 }
+SIM = {"sim", "api.sim", "api.sim_crud", "api.sim_ipam", "api.sim_dcim", "api.sim_ops"}   # Sentinel SIM (infrastructure management): imports neither Grid nor NMS code
+RUM = {"rum", "api.rum", "api.rum_ingest"}   # Sentinel RUM (real user monitoring): imports no other product
 SHARED = {
     "__init__", "platform", "config", "db", "security", "logging_setup", "observability", "products", "notify",
     "retention", "rotate_keys", "secret_files", "netguard", "reports", "migrate_check",
@@ -59,7 +61,7 @@ def owner(mod: str) -> str | None:
     parts = mod.split(".")
     for n in range(len(parts), 0, -1):
         key = ".".join(parts[:n])
-        for name, group in (("hub", HUBS), ("grid", GRID), ("nms", NMS), ("shared", SHARED)):
+        for name, group in (("hub", HUBS), ("grid", GRID), ("nms", NMS), ("sim", SIM), ("rum", RUM), ("shared", SHARED)):
             if key in group:
                 return name
     return None
@@ -108,9 +110,9 @@ def _violations() -> list[str]:
                 continue
             if dst == "hub":
                 bad.append(f"{_module(p)} ({src}) imports composition hub {target}")
-            elif src in ("grid", "nms") and dst in ("grid", "nms"):
+            elif src in ("grid", "nms", "sim", "rum") and dst in ("grid", "nms", "sim", "rum"):
                 bad.append(f"{_module(p)} ({src}) imports {target} ({dst})")
-            elif src == "shared" and dst in ("grid", "nms"):
+            elif src == "shared" and dst in ("grid", "nms", "sim", "rum"):
                 bad.append(f"shared {_module(p)} imports {target} ({dst})")
     return sorted(bad)
 
@@ -119,7 +121,7 @@ def test_products_do_not_import_each_other():
     assert _violations() == []
 
 
-@pytest.mark.parametrize("product", ["grid", "nms"])
+@pytest.mark.parametrize("product", ["grid", "nms", "sim", "rum"])
 def test_composition_lists_only_own_modules(product):
     for m in composition._MODULES[product]:
         assert owner(m.removeprefix("app.")) == product, m

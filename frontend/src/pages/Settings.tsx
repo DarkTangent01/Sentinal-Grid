@@ -1,21 +1,25 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { useMe } from "../lib/context";
+import { useMe, useProduct } from "../lib/context";
+import { PRODUCT } from "../lib/products";
 import { fmtBytes, fmtNum, fmtTime } from "../lib/format";
 import { Card, Empty, Tabs } from "../components/ui";
 import { Mitre } from "../components/Mitre";
+import { toast } from "../components/Toast";
 
 export function Settings({ onMeChange }: { onMeChange: () => void }) {
   const me = useMe();
+  const product = useProduct();
   const [tab, setTab] = useState("prefs");
-  const tabs = [{ key: "prefs", label: "Preferences" }, { key: "rules", label: "Detection rules" }, { key: "retention", label: "Retention" },
+  // detection rules belong to a product: Sentinel SIM raises no alerts, so it has none
+  const tabs = [{ key: "prefs", label: "Preferences" }, ...(product === "sim" ? [] : [{ key: "rules", label: "Detection rules" }]), { key: "retention", label: "Retention" },
     { key: "storage", label: "Storage" }, ...(me.role === "admin" ? [{ key: "users", label: "Users" }, { key: "audit", label: "Audit log" }] : [])];
   return (
     <div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "prefs" && <Prefs onMeChange={onMeChange} />}
-      {tab === "rules" && <Rules />}
+      {tab === "rules" && product !== "sim" && <Rules product={product} />}
       {tab === "retention" && <Retention />}
       {tab === "storage" && <Storage />}
       {tab === "users" && <Users />}
@@ -30,35 +34,36 @@ function Prefs({ onMeChange }: { onMeChange: () => void }) {
   const [start, setStart] = useState<string>(me.default_product || "none");
   const [cur, setCur] = useState("");
   const [nw, setNw] = useState("");
-  const [msg, setMsg] = useState("");
+  const save = (body: Record<string, string>, ok: string) => api("/auth/me/preferences", { method: "PUT", body })
+    .then(() => { onMeChange(); toast(ok); }).catch((e) => toast(`Not saved: ${(e as Error).message}`, "error"));
   const zones: string[] = (Intl as any).supportedValuesOf ? (Intl as any).supportedValuesOf("timeZone") : ["UTC"];
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <Card title="Display timezone"><div className="flex gap-2"><select aria-label="Display timezone" className="input" value={tz} onChange={(e) => setTz(e.target.value)}>{["UTC", ...zones].map((z) => <option key={z}>{z}</option>)}</select>
-        <button className="btn btn-primary" onClick={async () => { await api("/auth/me/preferences", { method: "PUT", body: { timezone: tz } }); onMeChange(); setMsg("Timezone saved."); }}>Save</button></div>
+        <button className="btn btn-primary" onClick={() => save({ timezone: tz }, "Timezone saved.")}>Save</button></div>
         <p className="text-xs text-muted mt-2">All timestamps are stored in UTC and displayed in this timezone.</p></Card>
       {me.products.length > 1 && <Card title="Start in"><div className="flex gap-2"><select aria-label="Start product" className="input" value={start} onChange={(e) => setStart(e.target.value)}>
-        <option value="none">Ask me every time (product selector)</option>{me.products.map((p) => <option key={p} value={p}>{p === "grid" ? "Sentinel Grid" : "Sentinel NMS"}</option>)}</select>
-        <button className="btn btn-primary" onClick={async () => { try { await api("/auth/me/preferences", { method: "PUT", body: { default_product: start } }); onMeChange(); setMsg("Start product saved."); } catch (e) { setMsg((e as Error).message); } }}>Save</button></div>
+        <option value="none">Ask me every time (product selector)</option>{me.products.map((p) => <option key={p} value={p}>{PRODUCT[p].name}</option>)}</select>
+        <button className="btn btn-primary" onClick={() => save({ default_product: start }, "Start product saved.")}>Save</button></div>
         <p className="text-xs text-muted mt-2">Which product opens after you sign in. Deep links always open the page you asked for.</p></Card>}
       <Card title="Change password"><div className="space-y-2">
         <input aria-label="Current password" autoComplete="current-password" className="input w-full" type="password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} />
         <input aria-label="New password" autoComplete="new-password" className="input w-full" type="password" placeholder="New password (min 12 chars)" value={nw} onChange={(e) => setNw(e.target.value)} />
-        <button className="btn btn-primary" onClick={() => api("/auth/me/password", { method: "PUT", body: { current_password: cur, new_password: nw } }).then(() => setMsg("Password changed.")).catch((e) => setMsg(e.message))}>Change</button></div></Card>
-      {msg && <div className="text-sm text-sky-300">{msg}</div>}
+        <button className="btn btn-primary" onClick={() => api("/auth/me/password", { method: "PUT", body: { current_password: cur, new_password: nw } })
+          .then(() => { setCur(""); setNw(""); toast("Password changed."); }).catch((e) => toast(`Password not changed: ${e.message}`, "error"))}>Change</button></div></Card>
     </div>
   );
 }
 
-function Rules() {
+function Rules({ product }: { product: "grid" | "nms" | "rum" }) {
   const me = useMe();
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["rules"], queryFn: () => api<any[]>("/alert-rules") });
+  const q = useQuery({ queryKey: ["rules", product], queryFn: () => api<any[]>("/alert-rules", { params: { product } }) });
   const stats = useQuery({ queryKey: ["rule-stats"], queryFn: () => api<any[]>("/alert-rules/stats", { params: { days: 90 } }) });
   const byKey = Object.fromEntries((stats.data || []).map((x) => [x.rule_key, x]));
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted">False-positive rate = alerts in incidents closed as <i>false positive</i> ÷ alerts with a verdict (last 90 days). Use it to tune thresholds.</p>
+      <p className="text-xs text-muted">Detection rules of {PRODUCT[product].name}. False-positive rate = alerts in incidents closed as <i>false positive</i> ÷ alerts with a verdict (last 90 days). Use it to tune thresholds.</p>
       {(q.data || []).map((r) => <RuleCard key={r.key} r={r} stat={byKey[r.key]} admin={me.role === "admin"} onSaved={() => qc.invalidateQueries({ queryKey: ["rules"] })} />)}
     </div>
   );
@@ -138,7 +143,7 @@ function Users() {
   const [err, setErr] = useState("");
   const create = useMutation({ mutationFn: () => api("/users", { method: "POST", body: n }), onSuccess: () => { setN(blank); setErr(""); qc.invalidateQueries({ queryKey: ["users"] }); }, onError: (e) => setErr((e as Error).message) });
   const flip = (list: string[], p: string) => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]).sort();
-  const PRODS: [string, string][] = [["grid", "Sentinel Grid"], ["nms", "Sentinel NMS"]];
+  const PRODS: [string, string][] = [["grid", "Sentinel Grid"], ["nms", "Sentinel NMS"], ["sim", "Sentinel SIM"], ["rum", "Sentinel RUM"]];
   const patch = useMutation({ mutationFn: ({ id, body }: any) => api(`/users/${id}`, { method: "PATCH", body }), onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }), onError: (e) => setErr((e as Error).message) });
   return (
     <div className="space-y-4">
@@ -166,7 +171,7 @@ function Users() {
         {n.role !== "admin" && PRODS.map(([k, l]) => <label key={k} className="inline-flex items-center gap-1 text-sm"><input type="checkbox" checked={n.products.includes(k)}
           onChange={() => setN({ ...n, products: flip(n.products, k) })} />{l}</label>)}
         <button className="btn btn-primary" onClick={() => create.mutate()}>Create</button></div>
-        {n.role !== "admin" && !n.products.length && <div className="text-xs text-amber-300 mt-1">No product selected: the account will be able to sign in but not use either product.</div>}{err && <div className="text-red-400 text-xs mt-1">{err}</div>}</Card>
+        {n.role !== "admin" && !n.products.length && <div className="text-xs text-amber-300 mt-1">No product selected: the account will be able to sign in but not use any product.</div>}{err && <div className="text-red-400 text-xs mt-1">{err}</div>}</Card>
     </div>
   );
 }

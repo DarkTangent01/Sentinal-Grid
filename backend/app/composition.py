@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import importlib
 
-PRODUCTS = ("grid", "nms")
+PRODUCTS = ("grid", "nms", "sim", "rum")
 _MODULES = {
     "grid": ("app.alerts.siem", "app.analytics.report_sections", "app.enrich.identity_sources"),
     "nms": ("app.alerts.nms", "app.nms.report_sections", "app.traffic.identity_sources"),
+    "sim": (),   # no alert rules or report sections yet
+    "rum": ("app.rum.alerts",),   # standalone alert product: evaluated by its own worker loop (rum_alerts)
 }
 LOADED: set[str] = set()
 

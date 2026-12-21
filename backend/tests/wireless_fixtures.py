@@ -27,11 +27,14 @@ C1, C2, C3 = "aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02", "aa:bb:cc:00:00:03"
 
 
 def c9800(step: int = 0, *, aps=(AP1, AP2), with_lwapp_ap=True, clients=None, retries=(1000, 2000), ap_table=True, rf=False,
-          radar_heard: int | None = None, util_over: dict | None = None, channel: dict | None = None) -> dict:
+          radar_heard: int | None = None, util_over: dict | None = None, channel: dict | None = None, cld_ap_alias: dict | None = None,
+          airespace_only: dict | None = None) -> dict:
     """step moves time / counters. clients: {mac: (ap_mac, slot, rssi, snr)}.
     rf=True adds the RF tables (radio configuration / regulatory, transmit-power table in mW, radio MAC, link-change count,
     RRM neighbours); radar_heard adds a DFS radar row on AP1 slot 1 heard that many seconds ago. util_over / channel override
-    {(ap_mac, slot): value}. LABELLED FIXTURE: MIB-shaped synthetic values, not a captured controller response."""
+    {(ap_mac, slot): value}. cld_ap_alias {ap_mac: other_mac}: cldcApMacAddress reports that other address of the AP (as
+    Catalyst 9800 does), while bsnMobileStationAPMacAddr keeps the base radio MAC. airespace_only {client_mac: ap_mac}: stations
+    listed only in the AIRESPACE tables (not associated). LABELLED FIXTURE: MIB-shaped synthetic values, not a captured controller response."""
     t = {f"{SYS}.1.0": b"Cisco IOS Software [Cupertino], C9800 Software (C9800_IOSXE-K9), Version 17.9.4, RELEASE SOFTWARE (fc5)",
          f"{SYS}.2.0": ("oid", "1.3.6.1.4.1.9.1.2391"), f"{SYS}.3.0": ("ticks", 9_000_000 + step * 6000), f"{SYS}.5.0": b"WLC-WH1",
          f"{SYS}.6.0": b"WH1 server room"}
@@ -125,7 +128,7 @@ def c9800(step: int = 0, *, aps=(AP1, AP2), with_lwapp_ap=True, clients=None, re
         i = mi(k)
         put(t, "cldcClientStatus", i, 4)                       # associated
         put(t, "cldcClientWlanProfileName", i, b"corp-profile")
-        put(t, "cldcApMacAddress", i, mb(ap))
+        put(t, "cldcApMacAddress", i, mb((cld_ap_alias or {}).get(ap, ap)))
         put(t, "cldcIfType", i, 2 if slot == 1 else 1)
         put(t, "cldcClientIPAddress", i, ("ip", f"10.40.0.{int(k[-2:], 16)}"))
         put(t, "cldcClientAccessVLAN", i, 40)
@@ -143,4 +146,9 @@ def c9800(step: int = 0, *, aps=(AP1, AP2), with_lwapp_ap=True, clients=None, re
         put(t, "bsnMobileStationSnr", i, snr)
         put(t, "bsnMobileStationBytesReceived", i, ("counter64", 1_000_000 + step))
         put(t, "bsnMobileStationBytesSent", i, ("counter64", 2_000_000 + step))
+    for k, ap in (airespace_only or {}).items():
+        i = mi(k)
+        put(t, "bsnMobileStationAPMacAddr", i, mb(ap))
+        put(t, "bsnMobileStationIpAddress", i, ("ip", "0.0.0.0"))
+        put(t, "bsnMobileStationRSSI", i, -70)
     return t

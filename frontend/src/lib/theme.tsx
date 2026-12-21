@@ -1,7 +1,7 @@
 /** Day / Night / System theme for Sentinel Grid and Sentinel NMS.
  *
  *  Priority: 1. the user's choice (saved on the account and in this browser), 2. the operating system's light / dark
- *  setting while "System" is chosen, 3. the default (Night).
+ *  setting while "System" is chosen, 3. the default (Day).
  *  public/theme-init.js applies the same rule before the first paint (no flash); this provider takes over after that,
  *  follows OS changes while in System mode and saves the choice. Only components that read useTheme() re-render on a
  *  switch (charts and graphs that need hex colours); everything else follows the CSS variables. */
@@ -10,7 +10,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 export type Theme = "dark" | "light";
 export type ThemePref = Theme | "system";
 export const THEME_KEY = "siem.theme";
-export const DEFAULT_THEME: Theme = "dark";
+export const DEFAULT_THEME: Theme = "light";
 
 const MQ = "(prefers-color-scheme: light)";
 const isPref = (v: unknown): v is ThemePref => v === "light" || v === "dark" || v === "system";
@@ -30,7 +30,6 @@ export function systemTheme(): Theme {
 export const resolveTheme = (p: ThemePref): Theme => (p === "system" ? systemTheme() : p);
 
 /** @deprecated kept for callers that only need the resolved value */
-export const initialTheme = (): Theme => resolveTheme(savedPref());
 
 export function applyTheme(t: Theme, animate = false) {
   const el = document.documentElement;

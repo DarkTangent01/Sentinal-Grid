@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeFilterCount, apiParams, paramText, parseParam, pivot, readFilters, withFilters } from "./model";
+import { activeFilterCount, apiParams, paramText, parseParam, pivot, readFilters, withFilters, DIM_LABELS, SANKEY_PRESETS, p95, unitFormat } from "./model";
 
 describe("traffic filters in the URL", () => {
   it("validates and defaults", () => {
@@ -43,5 +43,24 @@ describe("rule parameters", () => {
     expect(parseParam(false, "true")).toBe(true);
     expect(parseParam([], "10.0.0.0/8, 192.168.1.1")).toEqual(["10.0.0.0/8", "192.168.1.1"]);
     expect(paramText(["a", "b"])).toBe("a, b");
+  });
+});
+
+describe("visualisation helpers", () => {
+  it("p95 uses the nearest rank and ignores missing values", () => {
+    expect(p95([])).toBe(0);
+    expect(p95([null, undefined, 5])).toBe(5);
+    expect(p95(Array.from({ length: 100 }, (_, i) => i + 1))).toBe(95);
+    expect(p95([1, 2, 3, 1000])).toBe(1000);
+  });
+  it("formats each unit with its label", () => {
+    expect(unitFormat("bps")(1_500_000)).toBe("1.5 Mbit/s");
+    expect(unitFormat("bps")(0)).toBe("0 bit/s");
+    expect(unitFormat("pps")(12.34)).toBe("12.3 pps");
+    expect(unitFormat("rate")(0.256)).toBe("0.26/s");
+    expect(unitFormat("count")(4)).toBe("4");
+  });
+  it("lists every Sankey preset with known dimensions", () => {
+    for (const p of SANKEY_PRESETS) for (const d of p.path.split(",")) expect(DIM_LABELS).toHaveProperty(d);
   });
 });

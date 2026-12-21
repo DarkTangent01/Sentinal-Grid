@@ -422,6 +422,12 @@ async def persist(s: AsyncSession, ch, sw: Switch, data: dict, ran: set[str], no
         known = {c.mac: c for c in (await s.execute(select(WirelessClient).where(WirelessClient.wlc_id == sw.id,
                                                                                WirelessClient.present.is_(True)))).scalars()}
         ap_mac_id = {m: a.id for m, a in aps.items()}
+        # the client's AP as the controller names it (ap_mac) can differ from the AP table's base radio MAC; the base MAC
+        # resolves it, and teaches the alias so every lookup by ap_mac (events, roams, sessions) finds the AP too
+        alias = {d["ap_mac"]: aps[d["ap_base_mac"]] for d in cur.values()
+                 if d.get("ap_mac") and d.get("ap_base_mac") in aps and d["ap_mac"] not in aps}
+        ap_mac_id.update({m: a.id for m, a in alias.items()})
+        ap_by_mac = {**alias, **aps}          # lookups only: aps itself stays one entry per AP
         new_macs = [m for m in cur if m not in known]
         stale = {c.mac: c for c in (await s.execute(select(WirelessClient).where(WirelessClient.wlc_id == sw.id, WirelessClient.mac.in_(new_macs[:5000]),
                                                                                WirelessClient.present.is_(False)))).scalars()} if new_macs else {}
@@ -433,15 +439,15 @@ async def persist(s: AsyncSession, ch, sw: Switch, data: dict, ran: set[str], no
             if c is None:
                 c = WirelessClient(wlc_id=sw.id, mac=m, first_seen=now, roams=0, disconnects=0)
                 s.add(c)
-                out.ev("client_associated", "informational", f"client {m} associated to {aps[d['ap_mac']].name if d.get('ap_mac') in aps else d.get('ap_mac') or '?'}"
+                out.ev("client_associated", "informational", f"client {m} associated to {ap_by_mac[d['ap_mac']].name if d.get('ap_mac') in ap_by_mac else d.get('ap_mac') or '?'}"
                        f" on {d.get('ssid') or '?'}", ap_id=ap_id, client_mac=m, client=True, ssid=d.get("ssid"))
             elif not c.present:
                 out.ev("client_associated", "informational", f"client {m} associated again on {d.get('ssid') or '?'}", ap_id=ap_id, client_mac=m,
                        client=True, ssid=d.get("ssid"))
             elif c.ap_mac and d.get("ap_mac") and c.ap_mac != d["ap_mac"]:
                 c.roams = (c.roams or 0) + 1
-                frm = aps.get(c.ap_mac)
-                to = aps.get(d["ap_mac"])
+                frm = ap_by_mac.get(c.ap_mac)
+                to = ap_by_mac.get(d["ap_mac"])
                 out.ev("client_roam", "informational", f"client {m} roamed {frm.name if frm else c.ap_mac} → {to.name if to else d['ap_mac']}"
                        " (inferred from consecutive polls)", ap_id=ap_id, client_mac=m, client=True, from_ap=c.ap_mac, to_ap=d["ap_mac"],
                        from_ap_id=frm.id if frm else None, to_ap_id=ap_id, from_band=c.band, to_band=d.get("band"),

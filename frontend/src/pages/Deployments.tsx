@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useMe } from "../lib/context";
-import { Card, Empty, Loading, StatStrip, TableWrap, Time } from "../components/ui";
+import { Card, Empty, Loading, StatStrip, TableWrap, Time, PageHeader } from "../components/ui";
 
 const LABEL: Record<string, string> = { api: "API", worker: "Worker (alerts, jobs)", poller: "SNMP pollers", access: "Device access gateway",
   syslog: "Syslog processing", traps: "SNMP traps", flows: "Flow collector", ansible: "Playbook runner", edge: "Web proxy (nginx)",
@@ -25,7 +25,7 @@ export function Deployments() {
   if (me.role !== "admin") return <Empty text="Deployment information is available to administrators only." />;
   const d = q.data;
   return <div className="space-y-4 min-w-0">
-    <h1 className="page-title">Deployments</h1>
+    <PageHeader title="Deployments" sub="Service releases running on the server, and the deployment history." />
     <Loading q={q} />
     {d && !d.available && <Card><Empty text="No deployment state yet: it appears after the first deployment with scripts/release.sh." /></Card>}
     {d?.available && <>

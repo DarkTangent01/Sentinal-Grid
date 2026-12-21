@@ -6,7 +6,9 @@
 # token is passed as an environment variable, so `docker inspect`, `docker compose config` and /proc/*/environ show
 # none of them. Limit (plain Compose, not Swarm): the files are bind mounts of the host files, so anyone who can
 # `docker exec` into a service, or read ./secrets on the host, can read the secrets that service holds.
-name: fortisiem
+# Compose project: containers are named sentinel-<service>-<n> and networks sentinel_<network>. The data volumes keep
+# their original fortisiem_* names (pinned below), so the project name can change without moving or losing data.
+name: sentinel
 
 x-backend: &backend
   build: ./backend
@@ -443,11 +445,13 @@ secrets:
   bootstrap_admin_password: { file: ./secrets/bootstrap_admin_password }
   anthropic_api_key: { file: ./secrets/anthropic_api_key }                           # empty unless AI is used
 
+# Pinned names: these existing volumes hold live data (they were created under the old project name "fortisiem").
+# Never rename them here: a new name is a new, empty volume.
 volumes:
-  pgdata:
-  chdata:
-  ingress_spool:
-  tacacs_config:
-  tacacs_logs:
-  deadletter:
-  ui:          # web UI releases (frontend/publish-ui.sh); seeded from the web image on first use
+  pgdata: { name: fortisiem_pgdata }
+  chdata: { name: fortisiem_chdata }
+  ingress_spool: { name: fortisiem_ingress_spool }
+  tacacs_config: { name: fortisiem_tacacs_config }
+  tacacs_logs: { name: fortisiem_tacacs_logs }
+  deadletter: { name: fortisiem_deadletter }
+  ui: { name: fortisiem_ui }   # web UI releases (frontend/publish-ui.sh); seeded from the web image on first use

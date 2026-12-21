@@ -8,7 +8,7 @@ import { useMe } from "../../lib/context";
 import { escHtml, fmtNum, fmtTime, getTimezone } from "../../lib/format";
 import { useTheme } from "../../lib/theme";
 import { Chart, PALETTES, SERIES_ROLE, axisStyle } from "../../components/Chart";
-import { Card, Empty, Loading, Sev, StatStrip, TableWrap, Time } from "../../components/ui";
+import { Card, Empty, Loading, Sev, StatStrip, TableWrap, Time, PageHeader } from "../../components/ui";
 import { EventTable } from "../switches/SwitchesPage";
 import { Bps, Flags, KV, Oper, SeriesChart } from "../switches/common";
 import { inOut } from "./interfaces";
@@ -43,13 +43,12 @@ export function InterfaceDetail() {
       <Link to={`/switches/${sid}`} className="link">{d?.device?.name || info.data?.switch?.name || `#${sid}`}</Link><span>/</span>
       <Link to={`/nms/interfaces?device=${sid}`} className="link">Interfaces</Link><span>/</span><span className="text-slate-200">{x?.name || ifx}</span>
     </nav>
-    {x && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <h1 className="page-title">{x.name}</h1>{x.alias && <span className="text-muted">{x.alias}</span>}
-      <Oper s={x.oper} /><span className="text-xs text-muted">admin {x.admin || "—"} · {x.speed_bps ? <Bps v={x.speed_bps} /> : "speed unknown"} · {x.kind}
-        {x.mtu ? ` · MTU ${x.mtu}` : ""} · {x.hc_counters ? "64-bit counters" : "32-bit counters"}</span>
-      {d?.current?.stale && <span className="text-xs text-amber-300" title="The device has not been polled successfully for three intervals">stale: last sample <Time v={d.current.at} /></span>}
-      {x.monitored === false && <span className="pill text-muted">alerts off</span>}
-    </div>}
+    {x && <PageHeader title={x.name}
+      sub={<>{x.alias && <span className="text-slate-300">{x.alias} · </span>}admin {x.admin || "—"} · {x.speed_bps ? <Bps v={x.speed_bps} /> : "speed unknown"} · {x.kind}
+        {x.mtu ? ` · MTU ${x.mtu}` : ""} · {x.hc_counters ? "64-bit counters" : "32-bit counters"}</>}
+      right={<><Oper s={x.oper} />
+        {d?.current?.stale && <span className="text-xs text-amber-300" title="The device has not been polled successfully for three intervals">stale: last sample <Time v={d.current.at} /></span>}
+        {x.monitored === false && <span className="pill text-muted">alerts off</span>}</>} />}
     <div className="flex flex-wrap items-center gap-2">
       <select aria-label="Time range" className="input py-1" value={range} onChange={(e) => setRange(e.target.value)}>{RANGE_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       {custom && <><input aria-label="Start" type="datetime-local" className="input py-1" value={start} onChange={(e) => setStart(e.target.value)} />

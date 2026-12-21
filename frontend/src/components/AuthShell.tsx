@@ -1,14 +1,11 @@
 /** Full-screen launch surfaces (sign-in, product selection, no access). They follow the Day / Night / System theme
- *  like the rest of the app; a quiet backdrop grid marks them as the platform entrance. No animation. */
+ *  like the rest of the app. Plain background, no decoration, no animation. */
 import { ReactNode } from "react";
 import { ThemeToggle } from "../lib/theme";
 
 export function AuthShell({ children, header }: { children: ReactNode; header?: ReactNode }) {
   return (
     <div className="relative min-h-full w-full overflow-auto bg-bg text-slate-100">
-      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.5]
-        [background-image:linear-gradient(rgb(var(--border)/0.45)_1px,transparent_1px),linear-gradient(90deg,rgb(var(--border)/0.45)_1px,transparent_1px)]
-        [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_70%)]" />
       {header ?? <div className="absolute right-4 top-4 z-10"><ThemeToggle compact /></div>}
       <div className="relative">{children}</div>
     </div>

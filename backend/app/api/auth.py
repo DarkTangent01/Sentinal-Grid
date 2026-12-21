@@ -31,6 +31,22 @@ def user_out(u: User) -> dict:
             "default_product": u.default_product if u.default_product in eff else None}
 
 
+# Products register their permission functions here (app/access/rbac.py, app/sim/rbac.py): shared code never imports a product.
+PERMISSION_SOURCES: list = []
+
+
+def me_out(u: User) -> dict:
+    """The signed-in account, plus what the UI needs to shape itself: the effective NMS and SIM permissions
+    (app/access/rbac.py, app/sim/rbac.py) and the server features that add or remove whole screens. The UI only
+    hides what an account cannot use; every API route still checks for itself."""
+    st = get_settings()
+    perms: set[str] = set()
+    for source in PERMISSION_SOURCES:
+        perms |= source(u)
+    return {**user_out(u), "permissions": sorted(perms),
+            "features": {"nms_config_changes": st.nms_config_changes_enabled, "access_terminal": st.access_terminal_enabled}}
+
+
 @router.post("/auth/login")
 async def login(body: LoginIn, request: Request, response: Response, s: AsyncSession = Depends(get_session)):
     st = get_settings()
@@ -60,7 +76,7 @@ async def login(body: LoginIn, request: Request, response: Response, s: AsyncSes
     response.set_cookie(SESSION_COOKIE, token, httponly=True, **common)
     response.set_cookie(CSRF_COOKIE, csrf, httponly=False, **common)
     await audit(s, request, u.username, "login")
-    return {"user": user_out(u), "csrf_token": csrf}
+    return {"user": me_out(u), "csrf_token": csrf}
 
 
 @router.post("/auth/logout")
@@ -75,12 +91,12 @@ async def logout(request: Request, response: Response, user: User = Depends(curr
 
 @router.get("/auth/me")
 async def me(user: User = Depends(current_user)):
-    return user_out(user)
+    return me_out(user)
 
 
 class PrefsIn(BaseModel):
     timezone: str | None = Field(None, max_length=64)
-    default_product: str | None = Field(None, pattern=r"^(grid|nms|none)$")  # "none": always show the product selector
+    default_product: str | None = Field(None, pattern=r"^(grid|nms|sim|rum|none)$")  # "none": always show the product selector
     theme: str | None = Field(None, pattern=r"^(light|dark|system)$")
 
 
@@ -100,7 +116,7 @@ async def prefs(body: PrefsIn, user: User = Depends(current_user), s: AsyncSessi
             raise HTTPException(403, "you have no access to that product")
         u.default_product = None if body.default_product == "none" else body.default_product
     await s.commit()
-    return user_out(u)
+    return me_out(u)
 
 
 class PasswordIn(BaseModel):

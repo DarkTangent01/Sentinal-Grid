@@ -1,0 +1,23 @@
+{
+  "name": "@sentinel/rum",
+  "version": "0.1.0",
+  "description": "Sentinel RUM browser SDK: Core Web Vitals, errors, API calls, resources and page views for Sentinel Real User Monitoring",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "5.6.3",
+    "vitest": "4.1.12"
+  }
+}

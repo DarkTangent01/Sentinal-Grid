@@ -26,6 +26,33 @@ from ..db.models import TrafficSignature
 # IP protocol numbers (IANA) — level 1 identification
 PROTOCOLS = {0: "HOPOPT", 1: "ICMP", 2: "IGMP", 4: "IP-in-IP", 6: "TCP", 17: "UDP", 41: "IPv6-in-IPv4", 47: "GRE", 50: "ESP", 51: "AH",
              58: "ICMPv6", 88: "EIGRP", 89: "OSPF", 103: "PIM", 112: "VRRP", 115: "L2TP", 132: "SCTP", 137: "MPLS-in-IP"}
+# ICMP (proto 1) and ICMPv6 (proto 58) message names for the common types (RFC 792 / 4443); others show the numbers
+ICMP_TYPES = {1: {0: "echo reply", 3: "destination unreachable", 5: "redirect", 8: "echo request", 9: "router advertisement",
+                  10: "router solicitation", 11: "time exceeded", 12: "parameter problem", 13: "timestamp", 14: "timestamp reply"},
+              58: {1: "destination unreachable", 2: "packet too big", 3: "time exceeded", 4: "parameter problem", 128: "echo request",
+                   129: "echo reply", 133: "router solicitation", 134: "router advertisement", 135: "neighbor solicitation",
+                   136: "neighbor advertisement", 137: "redirect"}}
+UNREACHABLE_CODES = {0: "network", 1: "host", 2: "protocol", 3: "port", 4: "fragmentation needed", 9: "network prohibited",
+                     10: "host prohibited", 13: "administratively prohibited"}
+DSCP_NAMES = {0: "BE", 8: "CS1", 10: "AF11", 12: "AF12", 14: "AF13", 16: "CS2", 18: "AF21", 20: "AF22", 22: "AF23", 24: "CS3",
+              26: "AF31", 28: "AF32", 30: "AF33", 32: "CS4", 34: "AF41", 36: "AF42", 38: "AF43", 40: "CS5", 44: "VOICE-ADMIT",
+              46: "EF", 48: "CS6", 56: "CS7"}
+
+
+def icmp_label(proto: int, t: int, c: int) -> str:
+    name = ICMP_TYPES.get(proto, {}).get(t)
+    if not name:
+        return f"type {t} code {c}"
+    if proto == 1 and t == 3:
+        return f"{name} ({UNREACHABLE_CODES.get(c, f'code {c}')})"
+    return name if not c else f"{name} (code {c})"
+
+
+def dscp_label(tos: int) -> str:
+    d = (tos or 0) >> 2
+    return DSCP_NAMES.get(d, str(d))
+
+
 CONFIDENCE = ("confirmed", "high", "probable", "port-based", "unknown")
 CATEGORIES = ("web", "email", "dns", "remote-access", "file-transfer", "database", "messaging", "real-time", "vpn", "routing",
               "network-services", "monitoring", "discovery", "iot", "cloud", "saas", "cdn", "streaming", "social", "update", "other")

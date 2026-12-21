@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../lib/api";
 
@@ -109,23 +109,8 @@ export function LineDiff({ a, b, max = 4_000_000 }: { a: string; b: string; max?
     <div key={k} className={r[0] === "+" ? "bg-emerald-500/15 text-emerald-200" : r[0] === "-" ? "bg-red-500/15 text-red-200" : "text-muted"}>{r[0]} {r[1]}</div>)}</pre>;
 }
 
-export function Confirm({ title, children, confirmLabel, danger, disabled, onConfirm, onClose, busy }: {
-  title: string; children: ReactNode; confirmLabel: string; danger?: boolean; disabled?: boolean; busy?: boolean; onConfirm: () => void; onClose: () => void;
-}) {
-  return <div className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center p-2 sm:p-6 overflow-auto" onClick={onClose}>
-    <div role="dialog" aria-modal="true" aria-label={title} className="card w-full max-w-xl sm:mt-16" onClick={(e) => e.stopPropagation()}>
-      <div className="card-h"><h2>{title}</h2><button aria-label="Close" className="text-muted px-1" onClick={onClose}>✕</button></div>
-      <div className="p-4 space-y-3 text-sm">{children}
-        <div className="flex justify-end gap-2 pt-2"><button className="btn" onClick={onClose}>Cancel</button>
-          <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={disabled || busy} onClick={onConfirm}>{busy ? "Working…" : confirmLabel}</button></div>
-      </div>
-    </div>
-  </div>;
-}
+/** IaC confirmations use the platform dialog. */
+export { ConfirmDialog as Confirm } from "../../components/ui";
 
 export { Pager } from "../../components/ui";
 
-export function useLocalState<T>(key: string, init: T): [T, (v: T) => void] {
-  const [v, setV] = useState<T>(() => { try { const s = sessionStorage.getItem(key); return s ? JSON.parse(s) : init; } catch { return init; } });
-  return [v, (x: T) => { setV(x); try { sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* ignore */ } }];
-}

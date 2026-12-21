@@ -1,6 +1,7 @@
 """FastMCP server exposing read-only FortiGate audit tools."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from mcp.types import ToolAnnotations
 from ..fortigate.client import FortiGateAuthError, FortiGateClient, FortiGateError, FortiGateNotSupported
 from ..policy.model import normalize_policy
 from ..policy.shadow import analyze as shadow_analyze
-from . import audit
+from . import audit, routing
 from .inventory import FirewallEntry, InventoryError, load_inventory
 
 log = logging.getLogger("fgt_mcp")
@@ -25,15 +26,31 @@ OBJECT_PATHS = {
     "service_custom": "/api/v2/cmdb/firewall.service/custom", "service_group": "/api/v2/cmdb/firewall.service/group",
     "zone": "/api/v2/cmdb/system/zone",
 }
+# BGP, IPsec and SD-WAN endpoints: (path, send the vdom parameter)
+ROUTING_PATHS = {
+    "bgp": ("/api/v2/cmdb/router/bgp", True),
+    "bgp_neighbors": ("/api/v2/monitor/router/bgp/neighbors", True),
+    "bgp_paths": ("/api/v2/monitor/router/bgp/paths", True),
+    "phase1": ("/api/v2/cmdb/vpn.ipsec/phase1-interface", True),
+    "phase2": ("/api/v2/cmdb/vpn.ipsec/phase2-interface", True),
+    "ipsec": ("/api/v2/monitor/vpn/ipsec", True),
+    "interfaces": ("/api/v2/cmdb/system/interface", False),
+    "sdwan": ("/api/v2/cmdb/system/sdwan", True),
+    "sdwan_health": ("/api/v2/monitor/virtual-wan/health-check", True),
+    "sdwan_members": ("/api/v2/monitor/virtual-wan/members", True),
+}
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
 mcp = FastMCP(
     "fortigate-audit",
     instructions=(
         "Read-only audit tools for FortiGate firewalls. Start with list_firewalls, then audit_report for an overview, "
-        "and drill down with audit_policies, find_shadowed_rules or audit_system_config. Findings are evidence for a "
-        "human reviewer: hit counters reset on reboot, and shadow analysis cannot model every match criterion, so "
-        "say so when recommending a rule be removed. These tools cannot change firewall configuration."
+        "and drill down with audit_policies, find_shadowed_rules or audit_system_config. For site-to-site routing use "
+        "get_bgp/audit_bgp, get_ipsec_tunnels/audit_ipsec and get_sdwan/audit_sdwan on one firewall, and "
+        "vpn_topology to see which firewalls are connected to each other, single points of failure and missing "
+        "shortcuts. Findings are evidence for a human reviewer: hit counters reset on reboot, and shadow analysis "
+        "cannot model every match criterion, so say so when recommending a rule be removed. These tools cannot "
+        "change firewall configuration."
     ),
 )
 
@@ -130,6 +147,53 @@ async def _system(name: str) -> list[dict]:
     # admins/api_users stay None when unreadable: audit_system reports None and [] as 'unknown', never as a pass
     return audit.audit_system(glob.get("results") or {}, admins, pwp if isinstance(pwp, dict) else None,
                               intfs or [], api_users)
+
+
+async def _fetch(client: FortiGateClient, keys: tuple[str, ...]) -> tuple[dict[str, Any], list[str]]:
+    """GET each ROUTING_PATHS key; unreadable or missing endpoints come back as None and are named in the list."""
+    data, unavailable = {}, []
+    for k in keys:
+        path, vd = ROUTING_PATHS[k]
+        data[k] = await _optional(client, path, vdom=vd)
+        if data[k] is None:
+            unavailable.append(k)
+    return data, unavailable
+
+
+def _min_sev(min_severity: str) -> None:
+    try:
+        audit.at_least([], min_severity)
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+
+
+def _graded(findings: list[dict], min_severity: str) -> dict:
+    return {"summary": audit.summarize(findings), "findings": audit.at_least(findings, min_severity)}
+
+
+async def _bgp(name: str, vdom: str | None, paths: bool = True) -> tuple[dict, list[str], list | None]:
+    keys = ("bgp", "bgp_neighbors") + (("bgp_paths",) if paths else ())
+    async with _client(name, vdom) as c:
+        d, unavailable = await _fetch(c, keys)
+    if d["bgp"] is None:
+        raise ToolError(f"{name}: cannot read router/bgp (check the API profile has read access to Network/Router)")
+    return routing.bgp_view(d["bgp"], d["bgp_neighbors"], d.get("bgp_paths")), unavailable, d.get("bgp_paths")
+
+
+async def _ipsec(name: str, vdom: str | None) -> tuple[list[dict], list[str], list | None]:
+    async with _client(name, vdom) as c:
+        d, unavailable = await _fetch(c, ("phase1", "phase2", "ipsec", "interfaces"))
+    if d["phase1"] is None:
+        raise ToolError(f"{name}: cannot read vpn.ipsec/phase1-interface (check the API profile has VPN read access)")
+    return routing.ipsec_view(d["phase1"], d["phase2"], d["ipsec"], d["interfaces"]), unavailable, d["interfaces"]
+
+
+async def _sdwan(name: str, vdom: str | None) -> tuple[dict, list[str]]:
+    async with _client(name, vdom) as c:
+        d, unavailable = await _fetch(c, ("sdwan", "sdwan_health", "sdwan_members"))
+    if d["sdwan"] is None:
+        raise ToolError(f"{name}: cannot read system/sdwan")
+    return routing.sdwan_view(d["sdwan"], d["sdwan_health"], d["sdwan_members"]), unavailable
 
 
 # ----- tools -------------------------------------------------------------------------------------------------------
@@ -329,6 +393,138 @@ async def audit_report(firewall: str, vdom: str | None = None, min_severity: str
         "shadow_findings": audit.at_least(shadow["findings"], min_severity),
         "system_failed_checks": audit.at_least(failed, min_severity),
     }
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_bgp(firewall: str, vdom: str | None = None, include_paths: bool = False, prefix: str | None = None,
+                  path_limit: int = 200) -> dict:
+    """BGP configuration and live state: local AS, router-id, multipath/graceful-restart/route-reflector settings,
+    advertised networks, redistribution, neighbor groups and ranges, and every neighbor with its session state,
+    filters (route-maps, prefix-lists), maximum-prefix, BFD, timers and whether a password is set (never the value).
+    Also counts best paths per neighbor. include_paths lists BGP paths (best and backup), optionally only those whose
+    prefix starts with `prefix`, up to path_limit (max 2000)."""
+    view, unavailable, paths = await _bgp(firewall, vdom)
+    view.update({"firewall": firewall, "unavailable": unavailable})
+    if include_paths and paths is not None:
+        rows = [p for p in paths if isinstance(p, dict)
+                and (not prefix or str(p.get("nlri_prefix", "")).startswith(prefix.split("/")[0]))]
+        limit = max(1, min(path_limit, 2000))
+        view["paths"] = [{k: p.get(k) for k in ("nlri_prefix", "nlri_prefix_len", "learned_from", "next_hop",
+                                                 "origin", "is_best", "local_pref", "med", "as_path")}
+                         for p in rows[:limit]]
+        view["paths_truncated"] = len(rows) > limit
+    return view
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def audit_bgp(firewall: str, vdom: str | None = None, min_severity: str = "low") -> dict:
+    """Audit BGP: neighbors not Established, missing inbound/outbound filters and maximum-prefix, no password,
+    slow failure detection (no BFD and long hold time), next-hop-self toward route-reflector clients (forces transit
+    through this firewall and blocks ADVPN shortcuts), graceful restart, iBGP multipath and cluster-id.
+    min_severity: critical|high|medium|low|info."""
+    _min_sev(min_severity)
+    view, unavailable, _ = await _bgp(firewall, vdom, paths=False)
+    return {"firewall": firewall, "as": view["as"], "router_id": view["router_id"],
+            "neighbors": len(view["neighbors"]), "unavailable": unavailable,
+            **_graded(routing.audit_bgp(view), min_severity)}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_ipsec_tunnels(firewall: str, vdom: str | None = None, name: str | None = None) -> dict:
+    """IPsec tunnels (phase1-interface) with live status: type (static/dial-up), WAN interface and address, remote
+    gateway, IKE version, proposals, DH groups, DPD, tunnel interface IPs, ADVPN (auto-discovery) settings, phase 2
+    selectors with PFS, phase 2 up/total, connected dial-up peers and traffic bytes. Pre-shared keys are never
+    returned, only whether one is set. `name` returns one tunnel."""
+    tunnels, unavailable, _ = await _ipsec(firewall, vdom)
+    if name:
+        tunnels = [t for t in tunnels if t["name"] == name]
+        if not tunnels:
+            raise ToolError(f"{firewall}: no IPsec tunnel named '{name}'")
+    counts: dict[str, int] = {}
+    for t in tunnels:
+        counts[t["status"]] = counts.get(t["status"], 0) + 1
+    return {"firewall": firewall, "status_counts": counts, "unavailable": unavailable, "tunnels": tunnels}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def audit_ipsec(firewall: str, vdom: str | None = None, min_severity: str = "low") -> dict:
+    """Audit IPsec tunnels: tunnels down or partly down, IKEv1 (and aggressive mode with PSK), weak DH groups
+    (1, 2, 5), weak proposals (DES/3DES/MD5/SHA1), DPD disabled, phase 2 without PFS, and static tunnels without
+    tunnel IPs (no routing protocol possible). min_severity: critical|high|medium|low|info."""
+    _min_sev(min_severity)
+    tunnels, unavailable, _ = await _ipsec(firewall, vdom)
+    return {"firewall": firewall, "tunnels": len(tunnels), "unavailable": unavailable,
+            **_graded(routing.audit_ipsec(tunnels), min_severity)}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_sdwan(firewall: str, vdom: str | None = None) -> dict:
+    """SD-WAN configuration and live state: zones, members (with link state and sessions), health checks with
+    per-member latency, jitter, packet loss and SLA status, SD-WAN rules (mode, sources, destinations, members,
+    health checks) and SD-WAN BGP neighbor bindings."""
+    view, unavailable = await _sdwan(firewall, vdom)
+    view.update({"firewall": firewall, "unavailable": unavailable})
+    return view
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def audit_sdwan(firewall: str, vdom: str | None = None, min_severity: str = "low") -> dict:
+    """Audit SD-WAN: members down, members no health check probes, failing health checks, SLA targets not met,
+    health checks that keep routes over failed members, rules with a single member (no failover), rules without a
+    health check, and rules referencing missing health checks. min_severity: critical|high|medium|low|info."""
+    _min_sev(min_severity)
+    view, unavailable = await _sdwan(firewall, vdom)
+    return {"firewall": firewall, "status": view["status"], "members": len(view["members"]),
+            "rules": len(view["rules"]), "unavailable": unavailable,
+            **_graded(routing.audit_sdwan(view), min_severity)}
+
+
+async def _site(name: str) -> dict:
+    async with _client(name) as c:
+        d, unavailable = await _fetch(c, ("phase1", "phase2", "ipsec", "interfaces", "bgp", "bgp_neighbors"))
+    if d["phase1"] is None or d["interfaces"] is None:
+        raise ToolError(f"{name}: cannot read IPsec tunnels or interfaces")
+    return {"interfaces": d["interfaces"],
+            "tunnels": routing.ipsec_view(d["phase1"], d["phase2"], d["ipsec"], d["interfaces"]),
+            "bgp": routing.bgp_view(d["bgp"], d["bgp_neighbors"], None) if d["bgp"] is not None else None,
+            "unavailable": unavailable}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def vpn_topology(firewalls: list[str] | None = None, min_severity: str = "low") -> dict:
+    """Map the site-to-site IPsec mesh across firewalls in the inventory (all of them by default): each tunnel is
+    matched to the peer firewall's tunnel by public address, with tunnel status and the BGP session over it. Returns
+    every firewall pair's state (connected, tunnel_up_no_bgp, configured_down, none), links, connection degree,
+    single points of failure (a firewall whose loss splits the others), sites with one upstream, missing direct
+    pairs, ADVPN sender/receiver tunnels and tunnels to peers outside the inventory. Use it before designing
+    redundancy or BGP/ADVPN shortcuts."""
+    _min_sev(min_severity)
+    if not firewalls:
+        names = [fw["name"] for fw in list_firewalls()]
+    else:
+        names = list(dict.fromkeys(firewalls))
+        for n in names:
+            _firewall(n)
+    if len(names) < 2:
+        raise ToolError("vpn_topology needs at least two firewalls")
+    results = await asyncio.gather(*(_site(n) for n in names), return_exceptions=True)
+    sites, unreachable = {}, {}
+    for n, r in zip(names, results):
+        if isinstance(r, BaseException):
+            unreachable[n] = str(r)
+        else:
+            sites[n] = r
+    if len(sites) < 2:
+        raise ToolError(f"fewer than two firewalls could be read: {unreachable}")
+    topo = routing.topology(sites)
+    topo["findings"] = audit.at_least(topo["findings"], min_severity)
+    topo["summary"] = audit.summarize(topo["findings"])
+    topo["unreachable"] = unreachable
+    topo["unavailable"] = {n: s["unavailable"] for n, s in sites.items() if s["unavailable"]}
+    if unreachable:
+        topo["note"] = ("Unreachable firewalls are left out, so their tunnels show as external and single points of "
+                        "failure may be missing.")
+    return topo
 
 
 def main() -> None:

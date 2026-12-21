@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
-from .api import access, admin, identities, netops, notifications, playbooks, reports, traffic, wireless_integrations, alerts, analytics, auth, configs, context, firewalls, flows, hardening, hunt, iac, devices, identity, isp, ops, policies, soc, switches, tacacs, wan, wireless, wireless_analytics, wireless_rf, nms, snmp, yaml_rules, netcompliance, ingest, siem
+from .api import access, admin, identities, netops, notifications, playbooks, reports, traffic, wireless_integrations, alerts, analytics, auth, configs, context, firewalls, flows, hardening, hunt, iac, devices, identity, isp, ops, policies, soc, switches, tacacs, wan, wireless, wireless_analytics, wireless_rf, nms, snmp, yaml_rules, netcompliance, ingest, siem, sim, sim_dcim, sim_ipam, sim_ops, rum, rum_ingest
 from .config import get_settings
 from .db.ch import get_ch
 from .db.pg import get_engine
@@ -36,8 +36,10 @@ PRODUCT_ROUTERS = {
     "nms": (firewalls.router, hardening.router, policies.router, isp.router, iac.router, switches.router, tacacs.router, wan.router,
             wireless.router, wireless_integrations.router, wireless_analytics.router, wireless_rf.router, configs.router, flows.router,
             nms.router, snmp.router, netcompliance.router, netops.router, traffic.router, devices.router),
+    "sim": (sim.router, sim_ipam.router, sim_dcim.router, sim_ops.router),
+    "rum": (rum.router, rum_ingest.router),
 }
-TITLES = {None: "Sentinel Grid", "grid": "Sentinel Grid", "nms": "Sentinel NMS"}
+TITLES = {None: "Sentinel Grid", "grid": "Sentinel Grid", "nms": "Sentinel NMS", "sim": "Sentinel SIM", "rum": "Sentinel RUM"}
 
 
 def create_app(component: str = "api", product: str | None = None) -> FastAPI:
@@ -48,7 +50,7 @@ def create_app(component: str = "api", product: str | None = None) -> FastAPI:
     product: "grid" or "nms" builds that product's API alone (its routers, alert rules and report sections, plus the
     shared services); None (default) is today's combined API with both products. PRODUCT (environment) sets it for
     uvicorn's factory mode (app.main:create_product_app)."""
-    if product not in (None, "grid", "nms"):
+    if product not in (None, *PRODUCT_ROUTERS):
         raise ValueError(f"unknown product: {product}")
     s = get_settings()
     setup_logging(s.log_level)
@@ -118,7 +120,7 @@ def create_app(component: str = "api", product: str | None = None) -> FastAPI:
         app.include_router(playbooks.router)
         app.include_router(access.router)
     app.state.product = product
-    for r in SHARED_ROUTERS + tuple(r for p in (("grid", "nms") if product is None else (product,)) for r in PRODUCT_ROUTERS[p]):
+    for r in SHARED_ROUTERS + tuple(r for p in (tuple(PRODUCT_ROUTERS) if product is None else (product,)) for r in PRODUCT_ROUTERS[p]):
         app.include_router(r)
 
     @app.get("/api/metrics", include_in_schema=False)

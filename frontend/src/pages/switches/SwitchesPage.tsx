@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { Column, DataTable } from "../../components/DataTable";
 import { useQuery } from "@tanstack/react-query";
 import { api, downloadUrl } from "../../lib/api";
 import { useMe } from "../../lib/context";
@@ -165,6 +166,36 @@ export function EventTable({ rows, showSwitch = true }: { rows: any[]; showSwitc
       <td><Trunc text={e.component} max="max-w-[14rem]" /></td><td className="text-xs">{e.detail}</td></tr>)}</tbody></table></TableWrap>;
 }
 
+/** Device inventory columns; the secondary ones start hidden (Columns menu) so the list fits a laptop screen. */
+const DEVICE_COLS: Column<any>[] = [
+  { key: "state", label: "State", render: (r) => <StateDot s={r.state} monitoring={r.monitoring} /> },
+  { key: "name", label: "Name", className: "font-medium whitespace-nowrap",
+    render: (r) => <>{r.name}{r.hostname && r.hostname !== r.name && <div className="text-2xs text-muted">{r.hostname}</div>}</> },
+  { key: "address", label: "Management IP", className: "font-mono text-xs" },
+  { key: "device_type", label: "Type", className: "whitespace-nowrap text-muted",
+    value: (r) => TYPE_LABEL[r.device_type] || (r.vendor === "unknown" ? "—" : "Generic SNMP device") },
+  { key: "vendor", label: "Vendor / model", className: "whitespace-nowrap", value: (r) => `${r.brand?.name || r.manufacturer || r.vendor} ${r.model || r.family || ""}`,
+    render: (r) => <span className="inline-flex items-center gap-2"><VendorMark brand={r.brand} deviceType={r.device_type} size={22} />
+      {r.vendor === "unknown" ? <span className="text-muted">not identified yet</span> : <span>{r.brand?.name || r.manufacturer || r.vendor} <span className="text-muted">{r.model || r.family}</span></span>}</span> },
+  { key: "firmware", label: "Firmware", hidden: true, className: "text-xs" },
+  { key: "serial", label: "Serial", hidden: true, className: "text-xs font-mono",
+    render: (r) => <>{r.serial || "—"}{r.serials.length > 1 && <span className="text-muted"> +{r.serials.length - 1}</span>}</> },
+  { key: "site", label: "Site" },
+  { key: "location", label: "Location", hidden: true, className: "text-xs", value: (r) => [r.building, r.floor, r.rack].filter(Boolean).join(" / "),
+    render: (r) => <>{[r.building, r.floor, r.rack].filter(Boolean).join(" / ") || "—"}{r.role && <div className="text-2xs text-muted">{r.role}</div>}</> },
+  { key: "snmp_version", label: "SNMP", hidden: true, className: "text-xs" },
+  { key: "uptime_s", label: "Uptime", num: true, render: (r) => fmtUptime(r.uptime_s) },
+  { key: "last_success_at", label: "Last poll", render: (r) => <><Time v={r.last_success_at} /> <Fresh f={r.freshness} />
+    {r.last_error_kind && <div className="text-2xs text-amber-300" title={r.last_error}>{r.last_error_kind}</div>}</> },
+  { key: "ports", label: "Ports up", num: true, value: (r) => (r.if_total == null ? null : `${r.if_up} / ${r.if_total}`) },
+  { key: "if_errors", label: "Errors", num: true, render: (r) => <span className={r.if_errors ? "text-amber-300" : ""}>{r.if_errors ?? "—"}</span> },
+  { key: "cpu_pct", label: "CPU", num: true, render: (r) => <Util v={r.cpu_pct} /> },
+  { key: "mem_pct", label: "Memory", num: true, render: (r) => <Util v={r.mem_pct} /> },
+  { key: "poe", label: "PoE", num: true, hidden: true, className: "text-xs", value: (r) => (r.poe_budget_w == null ? null : `${fmtWatts(r.poe_used_w)} / ${fmtWatts(r.poe_budget_w)}`) },
+  { key: "alerts_open", label: "Alerts", num: true, render: (r) => (r.alerts_open ? <Sev s={r.alert_severity} /> : "0") },
+  { key: "coverage_pct", label: "Coverage", num: true, hidden: true, value: (r) => (r.coverage_pct == null ? null : `${r.coverage_pct.toFixed(0)}%`) },
+];
+
 function Inventory({ f }: { f: F }) {
   const nav = useNavigate();
   const [page, setPage] = useState(0);
@@ -176,31 +207,30 @@ function Inventory({ f }: { f: F }) {
       {[["name", "Name"], ["state", "State"], ["site", "Site"], ["cpu", "CPU"], ["mem", "Memory"], ["errors", "Interfaces with errors"], ["coverage", "Coverage (lowest)"],
         ["last_poll", "Last poll (oldest)"], ["alerts", "Open alerts"]].map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}</select>
     <a className="btn" href={downloadUrl("/switches/export.csv")}>Export CSV</a></>}>
-    <Loading q={q} />
-    {q.data && (!q.data.items.length ? <Empty text="No devices match the filters." /> :
-      <TableWrap><table className="tbl"><thead><tr><th>State</th><th>Name</th><th>Management IP</th><th>Type</th><th>Vendor / model</th><th>Firmware</th><th>Serial</th><th>Site</th>
-        <th>Location</th><th>SNMP</th><th className="num">Uptime</th><th>Last poll</th><th className="num">Ports up</th><th className="num">Errors</th><th className="num">CPU</th>
-        <th className="num">Memory</th><th className="num">PoE</th><th className="num">Alerts</th><th className="num">Coverage</th></tr></thead>
-        <tbody>{q.data.items.map((r: any) => <tr key={r.id} {...rowProps(() => nav(`/switches/${r.id}`))}>
-          <td><StateDot s={r.state} monitoring={r.monitoring} /></td>
-          <td className="font-medium whitespace-nowrap">{r.name}{r.hostname && r.hostname !== r.name && <div className="text-2xs text-muted">{r.hostname}</div>}</td>
-          <td className="font-mono text-xs">{r.address}</td>
-          <td className="whitespace-nowrap text-muted">{TYPE_LABEL[r.device_type] || (r.vendor === "unknown" ? "—" : "Generic SNMP device")}</td>
-          <td className="whitespace-nowrap"><span className="inline-flex items-center gap-2"><VendorMark brand={r.brand} deviceType={r.device_type} size={22} />
-            {r.vendor === "unknown" ? <span className="text-muted">not identified yet</span> : <span>{r.brand?.name || r.manufacturer || r.vendor} <span className="text-muted">{r.model || r.family}</span></span>}</span></td>
-          <td className="text-xs">{r.firmware || "—"}</td><td className="text-xs font-mono">{r.serial || "—"}{r.serials.length > 1 && <span className="text-muted"> +{r.serials.length - 1}</span>}</td>
-          <td>{r.site || "—"}</td><td className="text-xs">{[r.building, r.floor, r.rack].filter(Boolean).join(" / ") || "—"}{r.role && <div className="text-2xs text-muted">{r.role}</div>}</td>
-          <td className="text-xs">{r.snmp_version || "—"}</td><td className="num">{fmtUptime(r.uptime_s)}</td>
-          <td><Time v={r.last_success_at} /> <Fresh f={r.freshness} />{r.last_error_kind && <div className="text-2xs text-amber-300" title={r.last_error}>{r.last_error_kind}</div>}</td>
-          <td className="num">{r.if_total == null ? "—" : `${r.if_up} / ${r.if_total}`}</td><td className={`num ${r.if_errors ? "text-amber-300" : ""}`}>{r.if_errors ?? "—"}</td>
-          <td className="num"><Util v={r.cpu_pct} /></td><td className="num"><Util v={r.mem_pct} /></td>
-          <td className="num text-xs">{r.poe_budget_w == null ? "—" : `${fmtWatts(r.poe_used_w)} / ${fmtWatts(r.poe_budget_w)}`}</td>
-          <td className="num">{r.alerts_open ? <Sev s={r.alert_severity} /> : "0"}</td>
-          <td className="num">{r.coverage_pct == null ? "—" : `${r.coverage_pct.toFixed(0)}%`}</td>
-        </tr>)}</tbody></table></TableWrap>)}
-    {q.data && <Pager page={page + 1} size={100} total={q.data.total} onPage={(p) => setPage(p - 1)} />}
+    <DataTable id="nms-devices" rows={q.data?.items} loading={q.isLoading} error={q.error} columns={DEVICE_COLS} rowKey={(r: any) => r.id}
+      onRowClick={(r: any) => nav(`/switches/${r.id}`)} empty="No devices match the filters." search={false}
+      server={{ page: page + 1, size: 100, total: q.data?.total, onPage: (p) => setPage(p - 1) }} />
   </Card>;
 }
+
+const IF_COLS: Column<any>[] = [
+  { key: "switch", label: "Device", className: "whitespace-nowrap" },
+  { key: "name", label: "Interface", className: "font-mono text-xs whitespace-nowrap" },
+  { key: "alias", label: "Description", render: (r) => <Trunc text={r.alias} max="max-w-[12rem]" /> },
+  { key: "kind", label: "Kind", className: "text-xs" },
+  { key: "oper", label: "Link", render: (r) => <Oper s={r.oper} /> },
+  { key: "speed_bps", label: "Speed", num: true, className: "text-xs", render: (r) => <Bps v={r.speed_bps} /> },
+  { key: "duplex", label: "Duplex", hidden: true, className: "text-xs" },
+  { key: "vlan", label: "VLAN", className: "text-xs", value: (r) => (r.mode === "trunk" ? `trunk (native ${r.native_vlan ?? "?"})` : r.access_vlan) },
+  { key: "rx_bps", label: "RX", num: true, render: (r) => <Bps v={r.rx_bps} /> },
+  { key: "tx_bps", label: "TX", num: true, render: (r) => <Bps v={r.tx_bps} /> },
+  { key: "rx_util", label: "RX util", num: true, render: (r) => <Util v={r.rx_util} /> },
+  { key: "tx_util", label: "TX util", num: true, render: (r) => <Util v={r.tx_util} /> },
+  { key: "errors", label: "Errors", num: true, value: (r) => (r.in_errors == null && r.out_errors == null ? null : fmtNum((r.in_errors || 0) + (r.out_errors || 0))) },
+  { key: "crc", label: "CRC", num: true, hidden: true, value: (r) => (r.crc == null ? null : fmtNum(r.crc)) },
+  { key: "discards", label: "Discards", num: true, value: (r) => (r.discards == null ? null : fmtNum(r.discards)) },
+  { key: "flags", label: "Sample", hidden: true, render: (r) => <Flags f={r.flags} /> },
+];
 
 function AllInterfaces({ f }: { f: F }) {
   const nav = useNavigate();
@@ -220,20 +250,9 @@ function AllInterfaces({ f }: { f: F }) {
     <select aria-label="Sort" className="input py-1" value={sort} onChange={(e) => f.set({ sort: e.target.value })}>
       {[["util", "Utilisation"], ["traffic", "Traffic"], ["errors", "Errors"], ["discards", "Discards"], ["name", "Name"]].map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}</select>
     <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={f.view === "errors"} onChange={(e) => f.set({ view: e.target.checked ? "errors" : null })} /> errors only</label></>}>
-    <Loading q={q} />
-    {q.data && (!q.data.items.length ? <Empty text="No interfaces match." /> :
-      <TableWrap><table className="tbl"><thead><tr><th>Switch</th><th>Interface</th><th>Description</th><th>Kind</th><th>Link</th><th className="num">Speed</th><th>Duplex</th>
-        <th>VLAN</th><th className="num">RX</th><th className="num">TX</th><th className="num">RX util</th><th className="num">TX util</th><th className="num">Errors</th>
-        <th className="num">CRC</th><th className="num">Discards</th><th>Sample</th></tr></thead>
-        <tbody>{q.data.items.map((r: any) => <tr key={`${r.switch_id}-${r.ifindex}`} {...rowProps(() => nav(`/switches/${r.switch_id}?tab=interfaces&if=${r.ifindex}`))}>
-          <td className="whitespace-nowrap">{r.switch}</td><td className="font-mono text-xs whitespace-nowrap">{r.name}</td><td><Trunc text={r.alias} max="max-w-[12rem]" /></td>
-          <td className="text-xs">{r.kind}</td><td><Oper s={r.oper} /></td><td className="num text-xs"><Bps v={r.speed_bps} /></td><td className="text-xs">{r.duplex || "—"}</td>
-          <td className="text-xs">{r.mode === "trunk" ? `trunk (native ${r.native_vlan ?? "?"})` : r.access_vlan ?? "—"}</td>
-          <td className="num"><Bps v={r.rx_bps} /></td><td className="num"><Bps v={r.tx_bps} /></td><td className="num"><Util v={r.rx_util} /></td><td className="num"><Util v={r.tx_util} /></td>
-          <td className="num">{r.in_errors == null && r.out_errors == null ? "—" : fmtNum((r.in_errors || 0) + (r.out_errors || 0))}</td>
-          <td className="num">{r.crc == null ? "—" : fmtNum(r.crc)}</td><td className="num">{r.discards == null ? "—" : fmtNum(r.discards)}</td><td><Flags f={r.flags} /></td>
-        </tr>)}</tbody></table></TableWrap>)}
-    {q.data && <Pager page={page + 1} size={100} total={q.data.total} onPage={(p) => setPage(p - 1)} />}
+    <DataTable id="nms-interfaces" rows={q.data?.items} loading={q.isLoading} error={q.error} columns={IF_COLS} rowKey={(r: any) => `${r.switch_id}-${r.ifindex}`}
+      onRowClick={(r: any) => nav(`/switches/${r.switch_id}?tab=interfaces&if=${r.ifindex}`)} empty="No interfaces match." search={false}
+      server={{ page: page + 1, size: 100, total: q.data?.total, onPage: (p) => setPage(p - 1) }} />
   </Card>;
 }
 

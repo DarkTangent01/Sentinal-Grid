@@ -13,11 +13,17 @@ Loaded from a YAML file (path in FGT_MCP_INVENTORY, default ./fortigate-inventor
 
 API tokens are never read from the file itself: only the name of an environment variable is stored there, so the
 inventory can be committed or shared without leaking credentials.
+
+The variable is looked up in the process environment first, then in a dotenv file: FGT_MCP_ENV_FILE, or `.env` next
+to the inventory file. That file is re-read on every lookup, so a new or rotated token takes effect without restarting
+the server. It must not be readable by group or others (chmod 600); otherwise it is ignored with an error. Lines are
+KEY=VALUE, optionally prefixed with `export `, with optional single or double quotes; `#` starts a comment line.
 """
 from __future__ import annotations
 
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +41,51 @@ class InventoryError(ValueError):
     pass
 
 
+def inventory_path() -> Path:
+    return Path(os.environ.get("FGT_MCP_INVENTORY") or DEFAULT_PATH).expanduser()
+
+
+def env_file_path() -> Path:
+    explicit = os.environ.get("FGT_MCP_ENV_FILE")
+    return Path(explicit).expanduser() if explicit else inventory_path().parent / ".env"
+
+
+def parse_env_file(text: str) -> dict[str, str]:
+    """Minimal dotenv parser: no interpolation, no multi-line values. Malformed lines are skipped (never echoed)."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if not sep or not ENV_NAME_RE.match(key):
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        out[key] = value
+    return out
+
+
+def read_env_file(path: Path | None = None) -> dict[str, str]:
+    p = path or env_file_path()
+    if not p.is_file():
+        return {}
+    if os.name == "posix" and p.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise InventoryError(f"{p} holds API tokens but is readable by other users; run: chmod 600 {p}")
+    return parse_env_file(p.read_text())
+
+
+def lookup_secret(name: str) -> str:
+    """Value of environment variable `name`, falling back to the dotenv file. Empty string when unset."""
+    value = os.environ.get(name, "").strip()
+    return value or read_env_file().get(name, "").strip()
+
+
 @dataclass(frozen=True)
 class FirewallEntry:
     name: str
@@ -48,12 +99,19 @@ class FirewallEntry:
     def public(self) -> dict:
         """Description safe to return to the MCP client (no token, no token env var value)."""
         return {"name": self.name, "host": self.host, "port": self.port, "vdom": self.vdom,
-                "verify_tls": self.verify_tls, "token_configured": bool(os.environ.get(self.token_env))}
+                "verify_tls": self.verify_tls, "token_configured": self._token_configured()}
+
+    def _token_configured(self) -> bool:
+        try:
+            return bool(lookup_secret(self.token_env))
+        except InventoryError:
+            return False
 
     def client(self, vdom: str | None = None) -> FortiGateClient:
-        token = os.environ.get(self.token_env, "").strip()
+        token = lookup_secret(self.token_env)
         if not token:
-            raise InventoryError(f"firewall '{self.name}': environment variable {self.token_env} is not set")
+            raise InventoryError(f"firewall '{self.name}': {self.token_env} is not set in the environment or in "
+                                 f"{env_file_path()}")
         return FortiGateClient(ClientConfig(host=self.host, token=token, port=self.port, vdom=vdom or self.vdom,
                                             verify_tls=self.verify_tls, ca_bundle=self.ca_bundle))
 
@@ -98,7 +156,7 @@ def parse_inventory(data: object) -> dict[str, FirewallEntry]:
 
 
 def load_inventory(path: str | None = None) -> dict[str, FirewallEntry]:
-    p = Path(path or os.environ.get("FGT_MCP_INVENTORY") or DEFAULT_PATH).expanduser()
+    p = Path(path).expanduser() if path else inventory_path()
     if not p.is_file():
         raise InventoryError(f"inventory file not found: {p} (set FGT_MCP_INVENTORY)")
     try:

@@ -4,7 +4,6 @@ Objects whose semantics cannot be determined statically (FQDN, geography, dynami
 interface-subnet, ISDB, user identity) are reported as *uncertain*; the analyzer then refuses to prove coverage."""
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import dataclass, field
 
 from .sets import AddrSpace, IntervalSet, ServiceSpace
@@ -156,11 +155,3 @@ class ObjectResolver:
             n = int(o.get("protocol-number") or 0)
             return Resolved(ServiceSpace.any() if n == 0 else ServiceSpace(protos=IntervalSet([(n, n)])), unc)
         return Resolved(ServiceSpace(), unc + [f"service {name} protocol {proto} not modelled"])
-
-
-def ip_in(text: str) -> bool:
-    try:
-        ipaddress.ip_address(text)
-        return True
-    except ValueError:
-        return False

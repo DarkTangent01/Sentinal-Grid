@@ -1,8 +1,20 @@
-# Products: Sentinel Grid and Sentinel NMS
+# Products: Sentinel Grid, NMS, SIM and RUM
 
-The application ships as two products: **Sentinel Grid** (SIEM) and **Sentinel NMS** (network monitoring). They share
-one sign-in, session, API, database, worker and set of integrations. The split covers navigation, landing pages and
-authorization; it does not duplicate data or services.
+The application ships as four products: **Sentinel Grid** (SIEM), **Sentinel NMS** (network monitoring), **Sentinel
+SIM** (infrastructure management, `SIM_ARCHITECTURE.md`) and **Sentinel RUM** (real user monitoring of web
+applications, `SENTINEL_RUM_ARCHITECTURE.md`). They share one sign-in, session, API, database, worker and set of
+integrations. The split covers navigation, landing pages and authorization; it does not duplicate data or services.
+
+| Product | Key | UI | API prefix | Own alert rules |
+|---|---|---|---|---|
+| Sentinel Grid | `grid` | `/grid` and SIEM pages | SIEM routes | yes (shared engine) |
+| Sentinel NMS | `nms` | `/nms` and network pages | `/api/nms`, device routes | yes (shared engine) |
+| Sentinel SIM | `sim` | `/sim/*` | `/api/sim` | no |
+| Sentinel RUM | `rum` | `/rum/*` | `/api/rum` (browser ingestion `/api/rum/ingest` is public, authenticated by application token) | yes (standalone: own worker loop) |
+
+The sections below were written for the Grid/NMS split; the same model applies to SIM and RUM (`"sim"` / `"rum"` in
+`users.products`). No migration grants SIM or RUM to existing accounts: administrators assign them in Settings → Users.
+RUM adds per-application membership (viewer / manager) on top of the product (`SENTINEL_RUM_ARCHITECTURE.md` §5).
 
 ```
 Login (shared) → /  ──▶ entry gate ──┬─▶ /select-product   (account has both products, no saved default)

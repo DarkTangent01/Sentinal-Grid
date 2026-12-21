@@ -162,3 +162,58 @@ def test_public_view_hides_token(monkeypatch):
     monkeypatch.setenv("FGT_TOKEN_DC", "super-secret-token")
     fw = parse_inventory({"firewalls": {"dc": {"host": "10.0.0.1", "token_env": "FGT_TOKEN_DC"}}})["dc"]
     assert "super-secret-token" not in str(fw.public()) and fw.public()["token_configured"] is True
+
+
+def _env_file(tmp_path, monkeypatch, text, mode=0o600):
+    p = tmp_path / ".env"
+    p.write_text(text)
+    p.chmod(mode)
+    monkeypatch.setenv("FGT_MCP_ENV_FILE", str(p))
+    return p
+
+
+def test_parse_env_file():
+    from app.fgt_mcp.inventory import parse_env_file
+    env = parse_env_file('# comment\nexport FGT_A="q v"\nFGT_B=\'x\'\nFGT_C=plain # note\nnot a line\nlower=1\nFGT_D=')
+    assert env == {"FGT_A": "q v", "FGT_B": "x", "FGT_C": "plain", "FGT_D": ""}
+
+
+def test_token_from_env_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("FGT_TOKEN_DC", raising=False)
+    _env_file(tmp_path, monkeypatch, "FGT_TOKEN_DC=file-secret-token\n")
+    fw = parse_inventory({"firewalls": {"dc": {"host": "10.0.0.1", "token_env": "FGT_TOKEN_DC"}}})["dc"]
+    assert fw.public()["token_configured"] is True and "file-secret-token" not in str(fw.public())
+    assert fw.client().cfg.token == "file-secret-token"
+
+
+def test_process_env_wins_over_env_file(tmp_path, monkeypatch):
+    from app.fgt_mcp.inventory import lookup_secret
+    _env_file(tmp_path, monkeypatch, "FGT_TOKEN_DC=from-file\n")
+    monkeypatch.setenv("FGT_TOKEN_DC", "from-env")
+    assert lookup_secret("FGT_TOKEN_DC") == "from-env"
+
+
+def test_env_file_reread_without_restart(tmp_path, monkeypatch):
+    from app.fgt_mcp.inventory import lookup_secret
+    monkeypatch.delenv("FGT_TOKEN_DC", raising=False)
+    p = _env_file(tmp_path, monkeypatch, "")
+    assert lookup_secret("FGT_TOKEN_DC") == ""
+    p.write_text("FGT_TOKEN_DC=rotated\n")
+    assert lookup_secret("FGT_TOKEN_DC") == "rotated"
+
+
+def test_env_file_must_be_private(tmp_path, monkeypatch):
+    monkeypatch.delenv("FGT_TOKEN_DC", raising=False)
+    _env_file(tmp_path, monkeypatch, "FGT_TOKEN_DC=leaky-secret\n", mode=0o644)
+    fw = parse_inventory({"firewalls": {"dc": {"host": "10.0.0.1", "token_env": "FGT_TOKEN_DC"}}})["dc"]
+    assert fw.public()["token_configured"] is False
+    with pytest.raises(InventoryError) as e:
+        fw.client()
+    assert "chmod 600" in str(e.value) and "leaky-secret" not in str(e.value)
+
+
+def test_default_env_file_next_to_inventory(tmp_path, monkeypatch):
+    from app.fgt_mcp.inventory import env_file_path
+    monkeypatch.delenv("FGT_MCP_ENV_FILE", raising=False)
+    monkeypatch.setenv("FGT_MCP_INVENTORY", str(tmp_path / "inv.yaml"))
+    assert env_file_path() == tmp_path / ".env"

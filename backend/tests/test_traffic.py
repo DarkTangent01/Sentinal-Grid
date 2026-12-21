@@ -66,6 +66,8 @@ async def test_analytics_smoke(db, tch):
     assert k["bytes"] == sum(r["bytes"] for r in BASIC)
     assert k["outbound"] == 8200 and k["inbound"] == 700 and k["internal"] == 29400
     assert k["sampled_bytes"] == 8000 and ov["source"] == "raw records"
+    assert ov["transport"]["udp"]["bytes"] == 8200 and ov["transport"]["tcp"]["bytes"] == 30100 and ov["transport"]["icmp"]["bytes"] == 0
+    assert k["avg_pps"] == round(70 / 3600, 1)
     apps = {x["app"]: x for x in (await A.applications(db, tch, f, None, 50, 0))["items"]}
     assert apps["QUIC"]["confidence"] == "confirmed" and apps["QUIC (possible)"]["confidence"] == "port-based"
     assert apps["HTTPS"]["bytes"] == 29000 and apps["Telnet"]["bytes"] == 400 and apps["DNS"]["bytes"] == 200
@@ -478,3 +480,25 @@ async def test_collector_loads_unambiguous_mac_vlans(db, tch):
     c = Collector(tch)
     await c.exporters.load()
     assert c.exporters.mac_vlan == {"00:00:00:00:00:a1": 317}
+
+
+async def test_raw_flow_detail_icmp_duration_dscp(db, tch):
+    from datetime import timedelta
+    icmp = row("10.1.1.20", "10.1.1.1", 0, 0, 1, b=84, pk=1)
+    icmp.update(icmp_type=3, icmp_code=13, tos=0xB8, flow_dir=1, flow_start=icmp["ts"] - timedelta(seconds=30))
+    old = row("10.1.1.21", "10.1.1.1", 40000, 443, 6)            # stored before flow times were collected: start = end
+    old.update(flow_start=old["ts"], icmp_type=0, icmp_code=0, tos=0, flow_dir=255)
+    rows = []
+    for r in (icmp, old):
+        r.setdefault("flow_start", r["ts"])
+        rows.append(r)
+    await seed(db, tch, [])
+    tch.insert("flows", rows, FLOW_COLS)
+    items = {r["src_ip"]: r for r in (await A.flows(db, tch, Filters(range="1h"), 50, 0, sensitive=False))["items"]}
+    i = items["10.1.1.20"]
+    assert i["duration_s"] == 30 and i["icmp"] == {"type": 3, "code": 13, "name": "destination unreachable (administratively prohibited)"}
+    assert (i["dscp"], i["dscp_name"], i["flow_dir"]) == (46, "EF", "egress")
+    o = items["10.1.1.21"]
+    assert o["duration_s"] is None and o["icmp"] is None and o["flow_dir"] is None and o["dscp_name"] == "BE"
+    ov = await A.overview(db, tch, Filters(range="1h"))
+    assert ov["transport"]["icmp"] == {"bytes": 84, "packets": 1, "flows": 1}

@@ -26,7 +26,7 @@ from ..db.models import (Alert, AlertRule, Asset, AutomationRule, AutomationRun,
                          IncidentComment, NotificationChannel, User, Watchlist, WatchlistItem, Workbook)
 from ..db.pg import get_session
 from ..products import products_of
-from ..watchlists import KINDS, MAX_ITEMS, NAME, load_watchlists, parse_items
+from ..watchlists import MAX_ITEMS, NAME, load_watchlists, parse_items
 from .deps import audit, ch_dep, csv_safe, current_user, iso, require_admin
 
 router = APIRouter(prefix="/api", tags=["hunt"])

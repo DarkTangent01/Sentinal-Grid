@@ -100,3 +100,13 @@ def validate_roles(values: list[str]) -> list[str]:
     if bad:
         raise ValueError(f"unknown NMS role(s): {', '.join(bad)}")
     return sorted(set(values))
+
+
+def _register() -> None:
+    """/auth/me lists this product's permissions for the UI (navigation only; routes check with require())."""
+    from ..api.auth import PERMISSION_SOURCES
+    if permissions_of not in PERMISSION_SOURCES:
+        PERMISSION_SOURCES.append(permissions_of)
+
+
+_register()

@@ -121,7 +121,9 @@ async def test_collector_allowlist_storage_and_api(api, db, fch):  # noqa: F811
     rows = [c.queue.get_nowait() for _ in range(2)]
     fch.insert("flows", rows, FLOW_COLS)
     N = await As.login(api, "analyst1")
-    s = (await N.get("/api/nms/flows/summary", params={"range": "1h"})).json()
+    r = await N.get("/api/nms/flows/summary", params={"range": "1h"})
+    assert r.headers["Deprecation"] == "true" and "/api/nms/traffic/overview" in r.headers["Link"]   # legacy API (API_CLEANUP_PLAN)
+    s = r.json()
     assert s["totals"]["bytes"] == 91200 and s["sampled"] and s["exporters"][0]["name"] == "CORE"
     t = (await N.get("/api/nms/flows/top", params={"by": "talkers", "range": "1h"})).json()
     assert t["items"][0]["src_ip"] == "10.1.1.11" and t["items"][0]["bytes"] == 90000
@@ -130,3 +132,34 @@ async def test_collector_allowlist_storage_and_api(api, db, fch):  # noqa: F811
     ifs = (await N.get("/api/nms/flows/top", params={"by": "interfaces", "range": "1h"})).json()
     assert ifs["items"][0]["in_name"] == "Gi1/0/3" and ifs["items"][0]["out_name"] == "Te1/1/1" and ifs["items"][0]["device"] == "CORE"
     assert (await N.get("/api/nms/flows/top", params={"by": "evil"})).status_code == 422
+
+
+async def test_collector_stores_queued_flows_at_shutdown():
+    """A deploy stops the collector: records still queued or batched by the writer (up to 2 s) are stored, not dropped."""
+    import asyncio
+
+    class _CH:
+        def __init__(self):
+            self.rows: list = []
+
+        async def ainsert(self, table, rows, cols):
+            if table == "flows":          # the collector's self-metrics go to their own table
+                self.rows += rows
+
+    ch = _CH()
+    c = Collector(ch, netflow_port=0, ipfix_port=0, sflow_port=0)
+
+    async def no_load():
+        return 0
+    c.exporters.load = no_load
+    c.exporters.by_ip = {"192.0.2.1": {"id": 1}}
+    stop = asyncio.Event()
+    task = asyncio.create_task(c.run(stop))
+    await asyncio.sleep(0.05)
+    c.handle(v5(), "192.0.2.1", "netflow")
+    await asyncio.sleep(0.05)                       # the writer has taken the records into its batch (not stored yet)
+    c.handle(v5(), "192.0.2.1", "netflow")          # and more are queued
+    assert ch.rows == []
+    stop.set()
+    await asyncio.wait_for(task, timeout=5)
+    assert len(ch.rows) == 4 and c.stats["stored"] == 4 and c.queue.empty()

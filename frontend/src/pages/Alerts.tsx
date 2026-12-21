@@ -1,22 +1,48 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useMe } from "../lib/context";
 import { fmtNum, fmtTime } from "../lib/format";
-import { Card, Drawer, Empty, IpLink, Loading, Sev, TableWrap, Tabs, Time, Trunc, rowProps, useExplore } from "../components/ui";
+import { Card, Drawer, IpLink, Loading, PageHeader, Sev, TableWrap, Tabs, Time, Trunc, useDebounced, useExplore } from "../components/ui";
+import { Column, DataTable } from "../components/DataTable";
+import { toast } from "../components/Toast";
 import { ActionForm } from "./Soc";
 import { Mitre } from "../components/Mitre";
 import { useNavigate } from "react-router-dom";
 
 const STATUS_COLORS: Record<string, string> = { new: "text-red-300", investigating: "text-amber-300", resolved: "text-emerald-300", suppressed: "bg-chip-strong text-slate-300" };
 
+const SEVS = ["critical", "high", "medium", "low", "informational"];
+const PRODUCT_TITLE: Record<string, string> = { grid: "Security Alerts", nms: "Network Alerts", rum: "RUM Alerts" };
+const COLS: Column<any>[] = [
+  { key: "severity", label: "Severity", render: (a) => <Sev s={a.severity} /> },
+  { key: "name", label: "Detection", className: "min-w-[12rem]",
+    render: (a) => <>{a.name}{a.incident_id && <span className="pill text-sky-300 ml-1">incident #{a.incident_id}</span>}</> },
+  { key: "mitre", label: "ATT&CK", className: "min-w-[9rem]", value: (a) => Object.values(a.mitre || {}).flat().join(" "), render: (a) => <Mitre m={a.mitre} /> },
+  { key: "status", label: "Status", render: (a) => <span className={`pill ${STATUS_COLORS[a.status]}`}>{a.status}</span> },
+  { key: "src_ip", label: "Source", render: (a) => <IpLink ip={a.src_ip} /> },
+  { key: "dst_ip", label: "Destination", hidden: true, render: (a) => <IpLink ip={a.dst_ip} /> },
+  { key: "sites", label: "Sites", className: "text-xs min-w-[7rem]", value: (a) => (a.sites || []).join(", ") },
+  { key: "assignee", label: "Assignee", hidden: true, className: "text-xs" },
+  { key: "first_seen", label: "First seen", className: "text-xs", render: (a) => <Time v={a.first_seen} /> },
+  { key: "last_seen", label: "Last seen", className: "text-xs", render: (a) => <Time v={a.last_seen} /> },
+  { key: "event_count", label: "Events", num: true, render: (a) => fmtNum(a.event_count) },
+  { key: "explanation", label: "Why it triggered", className: "text-xs text-muted", render: (a) => <Trunc text={a.explanation} max="max-w-[28rem]" /> },
+];
+
 export function Alerts() {
   const [status, setStatus] = useState("open");
+  const [severity, setSeverity] = useState("");
+  const [srcIp, setSrcIp] = useState("");
+  const src = useDebounced(srcIp.trim(), 400);
+  const [page, setPage] = useState(1);
   const [sel, setSel] = useState<any>(null);
   const [sp, setSp] = useSearchParams();
+  const qc = useQueryClient();
+  const me = useMe();
   const linkId = sp.get("id");
-  useEffect(() => {  // deep link from investigations: /alerts?id=123
+  useEffect(() => {  // deep link from investigations and notifications: /alerts?id=123
     if (linkId) api<any>(`/alerts/${linkId}`).then(setSel).catch(() => setSel(null));
   }, [linkId]);
   const close = () => { setSel(null); if (linkId) { sp.delete("id"); setSp(sp, { replace: true }); } };
@@ -24,31 +50,42 @@ export function Alerts() {
   const statuses = status === "open" ? ["new", "investigating"] : status === "all" ? [] : [status];
   const product = sp.get("product") || undefined;  // /alerts?product=grid|nms from the product sidebars
   const rulePrefix = sp.get("rule_prefix") || undefined;  // /alerts?rule_prefix=wireless_ from module pages
-  const q = useQuery({ queryKey: ["alerts", status, rule, product, rulePrefix], queryFn: () => api<any>("/alerts", { params: { status: statuses, size: 200, rule_key: rule, product, rule_prefix: rulePrefix } }), refetchInterval: 30_000 });
+  useEffect(() => { setPage(1); }, [status, severity, src, rule, product, rulePrefix]);
+  const SIZE = 50;
+  const q = useQuery({ queryKey: ["alerts", status, severity, src, page, rule, product, rulePrefix], placeholderData: keepPreviousData,
+    queryFn: () => api<any>("/alerts", { params: { status: statuses, severity: severity || undefined, src_ip: src || undefined, page, size: SIZE,
+      rule_key: rule, product, rule_prefix: rulePrefix } }) });
   const c = q.data?.status_counts || {};
+  const bulk = async (rows: any[], to: string, clear: () => void) => {
+    const r = await Promise.allSettled(rows.map((a) => api(`/alerts/${a.id}`, { method: "PATCH", body: to === "investigating" ? { status: to, assignee: me.username } : { status: to } })));
+    const failed = r.filter((x) => x.status === "rejected").length;
+    toast(failed ? `${rows.length - failed} of ${rows.length} alerts set to ${to}; ${failed} failed.` : `${rows.length} alert${rows.length === 1 ? "" : "s"} set to ${to}.`, failed ? "error" : "ok");
+    clear();
+    qc.invalidateQueries({ queryKey: ["alerts"] });
+  };
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
+      <PageHeader title={(product && PRODUCT_TITLE[product]) || "Alerts"}
+        sub="Detections are indicators requiring investigation, not definitive proof of malicious activity. Thresholds are configurable in Settings → Detection rules." />
       {rule && <div className="text-sm">Showing alerts from rule <code className="font-mono">{rule}</code>{" "}
         <button className="link" onClick={() => { sp.delete("rule"); setSp(sp, { replace: true }); }}>Clear filter ✕</button></div>}
       <Tabs value={status} onChange={setStatus} tabs={[
         { key: "open", label: `Open (${(c.new || 0) + (c.investigating || 0)})` }, { key: "new", label: `New (${c.new || 0})` },
         { key: "investigating", label: `Investigating (${c.investigating || 0})` }, { key: "resolved", label: `Resolved (${c.resolved || 0})` },
         { key: "suppressed", label: `Suppressed (${c.suppressed || 0})` }, { key: "all", label: "All" }]} />
-      <p className="text-xs text-muted">Detections are indicators requiring investigation, not definitive proof of malicious activity. Thresholds are configurable in Settings → Detection rules.</p>
-      <Card>
-        <Loading q={q} />
-        {q.data && !q.data.items.length && <Empty text="No alerts." />}
-        {!!q.data?.items.length && <div className="tbl-wrap"><table className="tbl">
-          <thead><tr><th>Severity</th><th>Detection</th><th>ATT&CK</th><th>Status</th><th>Source</th><th>Sites</th><th>First seen</th><th>Last seen</th><th className="num">Events</th><th>Why it triggered</th></tr></thead>
-          <tbody>{q.data.items.map((a: any) => (
-            <tr key={a.id} {...rowProps(() => setSel(a))} aria-label={`Open alert ${a.name}`}>
-              <td className="nowrap"><Sev s={a.severity} /></td><td className="min-w-[12rem]">{a.name}{a.incident_id && <span className="pill text-sky-300 ml-1">incident #{a.incident_id}</span>}</td>
-              <td className="min-w-[9rem]"><Mitre m={a.mitre} /></td>
-              <td className="nowrap"><span className={`pill ${STATUS_COLORS[a.status]}`}>{a.status}</span></td>
-              <td><IpLink ip={a.src_ip} /></td><td className="text-xs min-w-[7rem]">{(a.sites || []).join(", ") || "—"}</td>
-              <td className="text-xs"><Time v={a.first_seen} /></td><td className="text-xs"><Time v={a.last_seen} /></td>
-              <td className="num">{fmtNum(a.event_count)}</td><td className="text-xs text-muted"><Trunc text={a.explanation} max="max-w-[28rem]" /></td>
-            </tr>))}</tbody></table></div>}
+      <Card bodyClass="!p-0">
+        <DataTable id="alerts" rows={q.data?.items} loading={q.isLoading} error={q.error} columns={COLS} rowKey={(a) => a.id} onRowClick={setSel}
+          empty="No alerts match these filters." exportName={`alerts-${product || "all"}-${status}`}
+          server={{ page, size: SIZE, total: q.data?.total, onPage: setPage }}
+          toolbar={<>
+            <select aria-label="Severity" className="input py-1" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <option value="">All severities</option>{SEVS.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+            <input aria-label="Source IP" className="input py-1 w-40" placeholder="Source IP" value={srcIp} onChange={(e) => setSrcIp(e.target.value)} />
+            {q.data && <span className="text-xs text-subtle tabular-nums">{fmtNum(q.data.total)} alerts · newest first</span>}
+          </>}
+          selectable bulkActions={(rows, clear) => <>
+            <button type="button" className="btn btn-sm" onClick={() => bulk(rows, "investigating", clear)}>Investigating</button>
+            <button type="button" className="btn btn-sm" onClick={() => bulk(rows, "resolved", clear)}>Resolve</button></>} />
       </Card>
       {sel && <AlertDrawer key={sel.id} alert={sel} onClose={close} />}
     </div>

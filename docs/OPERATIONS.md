@@ -12,6 +12,7 @@
 | Only hostnames on the Web page | Normal for many FortiOS configurations; enable `log-all-url` and, where appropriate, deep inspection plus extended logging. |
 | `parse_errors` rising | Syslog format is not `default` (CSV or CEF are not supported): `set format default`. |
 | Ingestion lag growing | ClickHouse under-resourced or receiver CPU-bound: check `docker stats`; raise `SYSLOG_BATCH_SIZE`; add receivers behind a UDP load balancer. |
+| sFlow / NetFlow stops (flows `datagrams` counter flat, Traffic pages empty) | First check whether packets reach the host at all: `conntrack -L -p udp --orig-port-dst 6343` (no entries = nothing arrives; look upstream). Exporters send from a fixed source port, so a firewall session that was created while its VPN tunnel was down stays on the WAN path (source-NATed, black-holed) for as long as they keep sending, even after the tunnel returns. On the site FortiGate: `diagnose sys session filter dport 6343` then `diagnose sys session clear`. To prevent it: a blackhole route for the collector's subnet with a higher distance than the tunnel route, and/or `config system global` → `set snat-route-change enable`. If entries exist but point at an old container after a restart, run `scripts/fix-udp-conntrack.sh flows 6343 2055 4739` (`scripts/release.sh` runs it after replacing `flows`). |
 | Dashboard slow or stuck on "Loading…" | Check running queries: `SELECT elapsed, query FROM system.processes`. KPIs and time charts use the `events_1m` rollup, so they should take well under 1 s; top-N tables scan raw events. Keep `CLICKHOUSE_QUERY_FINAL=false` at high volume, give ClickHouse more CPU/RAM, or narrow the range or firewall filter. |
 
 Useful commands:
@@ -40,12 +41,36 @@ reconnects automatically. Logs sent while the receiver is stopped may be lost, s
 
 ## Backup and restore
 - `scripts/backup.sh` → `backups/<UTC timestamp>/postgres.dump` (pg_dump custom format) plus `backups/clickhouse/<timestamp>.zip` (ClickHouse native `BACKUP DATABASE`).
+  - **Raw events are left out by default** (`BACKUP_CLICKHOUSE_EXCLUDE`, unset = `events`). The raw event store is most
+    of the database (about 500 GiB in production, December 2026) and a full archive of it once filled the disk.
+    Rollups (`events_1m`), flows, NMS history and configuration are still backed up. Set `BACKUP_CLICKHOUSE_EXCLUDE=`
+    (empty) to back up everything.
+  - **Pruning happens first.** Archives older than `BACKUP_KEEP_DAYS` (default 14) are removed before the new one is
+    written. Pruning only happens when `backup.sh` runs, so deploys with `SKIP_BACKUP=1` leave old archives in place.
+  - **Space check.** The script refuses to start when the archive (estimated from the tables' size on disk) would not
+    fit on the `backups/` filesystem with 10 GiB to spare; `deploy.sh` then stops before deploying.
+  - The excluded tables are recorded in `backups/<timestamp>/clickhouse_excluded`; `restore.sh` keeps the current copy
+    of those tables and replaces the rest. Backups without that file hold every table and replace the whole database.
 - `scripts/restore.sh <timestamp>` stops the ingest and API services, restores both databases, and restarts them.
 - Back up `TOKEN_ENCRYPTION_KEY` and `.env` separately. Without the key, encrypted tokens cannot be decrypted, and each FortiGate must be given a new token.
 - Docker volumes `fortisiem_pgdata` and `fortisiem_chdata` hold live data; snapshotting them while services are stopped is an alternative.
+- The Compose project is named `sentinel` (containers `sentinel-<service>-<n>`, networks `sentinel_*`). The volumes keep
+  their original `fortisiem_*` names, pinned in `docker-compose.yml`; do not rename them there, a new name is a new,
+  empty volume. Image names (`fortisiem-backend`, `fortisiem-web`, …) are unchanged, so release history and
+  `scripts/rollback.sh` keep working.
 
 ## Storage monitoring
 Settings → Storage shows rows, disk usage, partitions and date range per category, plus ClickHouse table sizes. Retention runs are listed under Settings → Retention.
+
+ClickHouse's own diagnostic logs (`system.query_log`, `part_log`, `trace_log`, `processors_profile_log`, `metric_log`,
+…) expire after 3–14 days (`deploy/clickhouse/siem.xml`). Before December 2026 they had no expiry and grew to about
+40 GiB. When a system log's TTL changes, ClickHouse renames the old table to `<name>_0` (then `_1`, …) at start-up and
+creates a new one. The renamed tables are no longer written to; list and drop them once:
+
+```sql
+SELECT name, formatReadableSize(total_bytes) FROM system.tables WHERE database = 'system' AND match(name, '_log_[0-9]+$');
+DROP TABLE system.part_log_0;   -- one statement per table listed
+```
 
 ## Scaling notes
 - Worker: run several replicas with `WORKER_SHARDS=N` and a distinct `WORKER_SHARD` each (firewall id modulo N). Only shard 0 runs alerts and retention.

@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:grid": "tsc -b && VITE_PRODUCT=grid vite build --mode grid",
     "build:nms": "tsc -b && VITE_PRODUCT=nms vite build --mode nms",
+    "build:rum": "tsc -b && VITE_PRODUCT=rum vite build --mode rum",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "test": "vitest run"

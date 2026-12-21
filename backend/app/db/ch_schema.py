@@ -946,6 +946,79 @@ MIGRATIONS: list[tuple[int, str, list]] = [
         """,
         _if5_view_and_backfill,
     ]),
+    (24, "flow normalisation: start time, ICMP type / code, ToS, direction; address skip indexes on raw flows", [
+        # existing rows keep the defaults: start = end (duration unknown), no ICMP / ToS / direction information
+        "ALTER TABLE flows ADD COLUMN IF NOT EXISTS flow_start DateTime('UTC') DEFAULT ts",
+        "ALTER TABLE flows ADD COLUMN IF NOT EXISTS icmp_type UInt8 DEFAULT 0",
+        "ALTER TABLE flows ADD COLUMN IF NOT EXISTS icmp_code UInt8 DEFAULT 0",
+        "ALTER TABLE flows ADD COLUMN IF NOT EXISTS tos UInt8 DEFAULT 0",
+        "ALTER TABLE flows ADD COLUMN IF NOT EXISTS flow_dir UInt8 DEFAULT 255",
+        # address lookups (host page, flow records, talkers with an address filter) skip granules without the address.
+        # Only parts written from now on get the index (no MATERIALIZE: old parts age out within the 30-day TTL).
+        "ALTER TABLE flows ADD INDEX IF NOT EXISTS idx_flows_src_ip src_ip TYPE bloom_filter(0.01) GRANULARITY 4",
+        "ALTER TABLE flows ADD INDEX IF NOT EXISTS idx_flows_dst_ip dst_ip TYPE bloom_filter(0.01) GRANULARITY 4",
+    ]),
+    (25, "Sentinel RUM: browser events (page views, web vitals, errors, resources, API requests, actions) and ingestion accounting", [
+        # One row per browser event. ttl_days is the application's retention at ingestion time, so each application
+        # keeps its own history length without delete mutations (docs/RUM_DATA_MODEL.md).
+        """
+        CREATE TABLE IF NOT EXISTS rum_events (
+            ts DateTime64(3, 'UTC'),
+            received DateTime64(3, 'UTC') DEFAULT now64(3),
+            app_id UInt32,
+            env LowCardinality(String),
+            release String,
+            session_id String,
+            view_id String,
+            user_hash String,
+            type LowCardinality(String),
+            page String,
+            page_group String,
+            referrer String,
+            name LowCardinality(String),
+            value Float64,
+            rating LowCardinality(String),
+            nav_type LowCardinality(String),
+            method LowCardinality(String),
+            url_host String,
+            endpoint String,
+            status UInt16,
+            ok UInt8,
+            size UInt64,
+            message String,
+            fingerprint String,
+            stack String,
+            browser LowCardinality(String),
+            browser_version String,
+            os LowCardinality(String),
+            device LowCardinality(String),
+            country LowCardinality(String),
+            region String,
+            conn LowCardinality(String),
+            attrs Map(String, String),
+            ttl_days UInt16 DEFAULT 30,
+            INDEX idx_rum_session session_id TYPE bloom_filter(0.01) GRANULARITY 4,
+            INDEX idx_rum_fp fingerprint TYPE bloom_filter(0.01) GRANULARITY 4
+        ) ENGINE = MergeTree
+        PARTITION BY toYYYYMMDD(ts)
+        ORDER BY (app_id, type, ts)
+        TTL toDateTime(ts) + toIntervalDay(ttl_days)
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS rum_ingest_stats (
+            ts DateTime('UTC'),
+            app_id UInt32,
+            accepted UInt32,
+            rejected UInt32,
+            reason LowCardinality(String),
+            bytes UInt64,
+            sdk LowCardinality(String)
+        ) ENGINE = MergeTree
+        PARTITION BY toYYYYMM(ts)
+        ORDER BY (app_id, ts)
+        TTL ts + INTERVAL 30 DAY
+        """,
+    ]),
 ]
 
 

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useMe } from "../../lib/context";
 import { fmtBytes, fmtNum } from "../../lib/format";
-import { Card, Drawer, Empty, Kpi, Loading, Pager, rowProps, Sev, TableWrap, Tabs, Time, Trunc, useDebounced } from "../../components/ui";
+import { Card, Drawer, Empty, Kpi, Loading, Pager, rowProps, Sev, TableWrap, Tabs, Time, Trunc, useDebounced, useOwnPageHeader } from "../../components/ui";
 import { Bps, Flags, Fresh, KV, MetricStatus, Oper, RangeSelect, Section, SeriesChart, StateDot, Util, fmtBps, fmtPctOrDash, fmtUptime, fmtWatts, statusTone } from "./common";
 import { EventTable, TYPE_LABEL } from "./SwitchesPage";
 import { SwitchForm } from "./Admin";
@@ -18,6 +18,7 @@ const ALL_TABS: [string, string, string | null][] = [["overview", "Overview", nu
   ["events", "Events & alerts", null], ["health", "SNMP & polling", null], ["access", "Access", null]];
 
 export function SwitchDetail() {
+  useOwnPageHeader();   // draws its own <h1>
   const { id } = useParams();
   const sid = Number(id);
   const me = useMe();
@@ -119,11 +120,11 @@ function Overview({ d, go }: { d: any; go: (t: string, e?: Record<string, string
         {!d.alerts.filter((a: any) => a.status !== "resolved").length ? <Empty text="No open alerts for this switch." /> :
           <TableWrap maxH="max-h-72"><table className="tbl"><thead><tr><th>Severity</th><th>Alert</th><th>Last seen</th><th className="w-full">Explanation</th></tr></thead>
             <tbody>{d.alerts.filter((a: any) => a.status !== "resolved").map((a: any) => <tr key={a.id}><td><Sev s={a.severity} /></td>
-              <td><Link className="link" to={`/alerts?id=${a.id}`}>{a.name}</Link></td><td><Time v={a.last_seen} /></td><td className="text-xs">{a.explanation}</td></tr>)}</tbody></table></TableWrap>}
+              <td><Link className="link" to={`/alerts?product=nms&id=${a.id}`}>{a.name}</Link></td><td><Time v={a.last_seen} /></td><td className="text-xs">{a.explanation}</td></tr>)}</tbody></table></TableWrap>}
         {d.site_context && <div className="p-3 border-t border-line text-xs">
           <b>Same site</b>: firewalls {d.site_context.firewalls.map((f: any) => f.name).join(", ")} ·{" "}
           {d.site_context.alerts.length ? <>{d.site_context.alerts.length} open firewall alert(s) in the last 24 h:{" "}
-            {d.site_context.alerts.slice(0, 5).map((a: any) => <Link key={a.id} className="link mr-2" to={`/alerts?id=${a.id}`}>{a.name}</Link>)}</> : "no open firewall alerts in the last 24 h"}
+            {d.site_context.alerts.slice(0, 5).map((a: any) => <Link key={a.id} className="link mr-2" to={`/alerts?product=grid&id=${a.id}`}>{a.name}</Link>)}</> : "no open firewall alerts in the last 24 h"}
         </div>}
       </Card>
     </div>
@@ -422,7 +423,7 @@ function EventsTab({ d, sid }: { d: any; sid: number }) {
   return <div className="space-y-4">
     <Card title={`Alerts (${d.alerts.length})`} bodyClass="p-0">{!d.alerts.length ? <Empty text="No alerts for this switch." /> :
       <TableWrap maxH="max-h-80"><table className="tbl"><thead><tr><th>Severity</th><th>Alert</th><th>Status</th><th>First seen</th><th>Last seen</th><th className="w-full">Explanation</th></tr></thead>
-        <tbody>{d.alerts.map((a: any) => <tr key={a.id}><td><Sev s={a.severity} /></td><td><Link className="link" to={`/alerts?id=${a.id}`}>{a.name}</Link></td><td>{a.status}</td>
+        <tbody>{d.alerts.map((a: any) => <tr key={a.id}><td><Sev s={a.severity} /></td><td><Link className="link" to={`/alerts?product=nms&id=${a.id}`}>{a.name}</Link></td><td>{a.status}</td>
           <td><Time v={a.first_seen} /></td><td><Time v={a.last_seen} /></td><td className="text-xs">{a.explanation}</td></tr>)}</tbody></table></TableWrap>}</Card>
     <Card title={`Events${q.data ? ` (${q.data.total})` : ""}`} bodyClass="p-0" right={<RangeSelect value={range} onChange={setRange} />}>
       <Loading q={q} />{q.data && <EventTable rows={q.data.items} showSwitch={false} />}</Card>

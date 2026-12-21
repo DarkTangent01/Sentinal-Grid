@@ -19,7 +19,7 @@ from .decode import Templates, decode
 
 log = logging.getLogger("flows")
 FLOW_COLS = ["ts", "exporter", "device_id", "version", "in_if", "out_if", "src_ip", "dst_ip", "src_port", "dst_port", "proto", "bytes", "packets",
-             "vlan", "sampling", "src_mac", "dst_mac", "tcp_flags", "dst_vlan", "l7"]
+             "vlan", "sampling", "src_mac", "dst_mac", "tcp_flags", "dst_vlan", "l7", "flow_start", "icmp_type", "icmp_code", "tos", "flow_dir"]
 HEARTBEAT = "/tmp/flows.heartbeat"
 
 
@@ -95,6 +95,7 @@ class Collector:
         self.stats = {"datagrams": 0, "records": 0, "stored": 0, "unknown_exporter": 0, "decode_errors": 0, "missing_template": 0,
                       "dropped_queue_full": 0, "insert_errors": 0}
         self.unknown: dict[str, int] = {}
+        self.closing = False
 
     def handle(self, data: bytes, src: str, kind: str) -> None:
         self.stats["datagrams"] += 1
@@ -121,11 +122,13 @@ class Collector:
         batch: list[dict] = []
         last = time.monotonic()
         while True:
-            try:
-                batch.append(await asyncio.wait_for(self.queue.get(), timeout=2))
-            except asyncio.TimeoutError:
-                pass
-            if batch and (len(batch) >= 5000 or time.monotonic() - last > 2):
+            closing = self.closing and self.queue.empty()
+            if not closing:
+                try:
+                    batch.append(await asyncio.wait_for(self.queue.get(), timeout=0.2 if self.closing else 2))
+                except asyncio.TimeoutError:
+                    pass
+            if batch and (closing or len(batch) >= 5000 or time.monotonic() - last > 2):
                 try:
                     await self.ch.ainsert("flows", batch, FLOW_COLS)
                     self.stats["stored"] += len(batch)
@@ -133,6 +136,8 @@ class Collector:
                     self.stats["insert_errors"] += len(batch)
                     log.exception("clickhouse insert into flows failed")
                 batch, last = [], time.monotonic()
+            if closing:
+                return
 
     async def run(self, stop: asyncio.Event):
         await self.exporters.load()
@@ -174,7 +179,15 @@ class Collector:
                 log.warning("flow collector self-metrics not written", exc_info=True)
         for t in transports:
             t.close()
-        writer.cancel()
+        # shutdown (deploy / restart): the listeners are closed, so the queue only shrinks; the writer stores what it holds
+        # and what is queued, then stops (it batches up to 2 s, which a cancel would drop)
+        self.closing = True
+        try:
+            await asyncio.wait_for(writer, timeout=8)   # inside Docker's 10 s stop grace period
+        except asyncio.TimeoutError:
+            writer.cancel()
+            log.warning("flows: %d queued record(s) not stored at shutdown", self.queue.qsize())
+        log.info("flows at shutdown: %s", self.stats)
 
 
 async def main():

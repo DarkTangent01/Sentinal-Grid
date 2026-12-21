@@ -38,9 +38,14 @@ async def seed(s: AsyncSession, product: str | None = None) -> None:
     from .composition import load
     load(product)
     await ensure_default_rules(s, product)
+    if product is None:   # standalone products are not part of the combined rule set (alerts/engine.py Product.standalone)
+        await ensure_default_rules(s, "rum")
     if product in (None, "nms"):
         from .traffic.registry import ensure_defaults as traffic_defaults   # signature registry, zone policies
         await traffic_defaults(s)
+    if product in (None, "sim"):
+        from .sim.catalog import ensure_defaults as sim_defaults   # reference manufacturers and device roles (seeded once)
+        await sim_defaults(s)
     await ensure_default_policies(s)
     await ensure_default_feeds(s)
     await backfill_alert_mitre(s)

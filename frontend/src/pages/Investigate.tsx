@@ -1,11 +1,12 @@
 import { NetworkContext } from "../components/NetworkContext";
+import { SimContext } from "../components/SimContext";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { CRIT_CLS } from "./Assets";
 import { useData } from "../lib/context";
 import { fmtBytes, fmtNum } from "../lib/format";
-import { Card, Empty, IpLink, Kpi, Loading, NoData, Sev, TableWrap, Time, rowProps, useExplore } from "../components/ui";
+import { Card, Empty, IpLink, Kpi, Loading, NoData, Sev, TableWrap, Time, rowProps, useExplore, useOwnPageHeader } from "../components/ui";
 import { TimeChart } from "../components/charts";
 import { EventTable } from "./Explorer";
 import { UrlCell } from "./Web";
@@ -13,6 +14,7 @@ import { UrlCell } from "./Web";
 const STATUS: Record<string, string> = { new: "text-red-300", investigating: "text-amber-300", resolved: "text-emerald-300", suppressed: "text-slate-400" };
 
 export function Investigate() {
+  useOwnPageHeader();   // draws its own <h1>
   const { ip = "" } = useParams();
   const q = useData<any>(`/investigate/ip/${encodeURIComponent(ip)}`);
   const explore = useExplore();
@@ -31,6 +33,7 @@ export function Investigate() {
       <Loading q={q} />
       <div className="grid-cards md:grid-cols-2">
         <NetworkContext ip={ip} />
+        <SimContext ip={ip} />
       {(asset.data || ti.data?.totals?.events > 0) && <>
         {asset.data && <Card title="Asset">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">

@@ -3,7 +3,7 @@ authentication and set of workers; this module is the single place that says whi
 (docs/PRODUCTS.md).
 
 Access model
-    users.products lists the products an account may use ("grid", "nms"). Administrators can use every product
+    users.products lists the products an account may use ("grid", "nms", "sim", "rum"). Administrators can use every product
     (admin.access implies grid.access and nms.access). An analyst with an empty list can sign in but reaches no
     product API. Migration 0020 gave every existing account both products, because before the split every account
     could use every page; new accounts get only what an administrator assigns.
@@ -16,8 +16,10 @@ Enforcement
 """
 from __future__ import annotations
 
-PRODUCTS = ("grid", "nms")
-PRODUCT_LABEL = {"grid": "Sentinel Grid", "nms": "Sentinel NMS"}
+PRODUCTS = ("grid", "nms", "sim", "rum")
+PRODUCT_LABEL = {"grid": "Sentinel Grid", "nms": "Sentinel NMS", "sim": "Sentinel SIM", "rum": "Sentinel RUM"}
+# products that raise alerts (Sentinel SIM raises none)
+ALERT_PRODUCTS = ("grid", "nms", "rum")
 
 # API prefix → product. Anything not listed (or listed as None) is shared.
 PATH_PRODUCT: dict[str, str | None] = {
@@ -32,6 +34,12 @@ PATH_PRODUCT: dict[str, str | None] = {
     # Sentinel NMS — ISP / WAN, device health, routing, switches, AAA, policy and configuration management
     "/api/isp": "nms", "/api/wan": "nms", "/api/switches": "nms", "/api/devices": "nms", "/api/tacacs": "nms", "/api/iac": "nms", "/api/bgp": "nms",
     "/api/fwhealth": "nms", "/api/vpn-tunnels": "nms", "/api/wireless": "nms", "/api/nms": "nms", "/api/snmp": "nms", "/api/hardening": "nms", "/api/drift": "nms", "/api/v1/policies": "nms",
+    # Sentinel SIM — infrastructure management: sites, device inventory, catalogue (docs/SIM_ARCHITECTURE.md)
+    "/api/sim": "sim",
+    # Sentinel RUM — real user monitoring of web applications (docs/SENTINEL_RUM_ARCHITECTURE.md). The browser ingestion
+    # endpoint is public (application key + client token, no user session) and lives outside this prefix.
+    "/api/rum": "rum",
+    "/api/rum/ingest": None,   # public browser ingestion: no user session (app/api/rum_ingest.py)
     # shared services
     "/api/auth": None, "/api/users": None, "/api/admin": None, "/api/notifications": None, "/api/log-sources": None,
     "/api/system": None, "/api/reports": None, "/api/alert-rules": None, "/api/assets": None, "/api/alerts": None, "/api/firewalls": None,
@@ -43,6 +51,7 @@ WRITE_PRODUCT: dict[str, str] = {"/api/firewalls": "nms"}
 
 # alert rules that describe network operations (everything else is a security detection → Grid)
 NMS_RULE_PREFIXES = ("switch_", "wan_", "bgp_", "wireless_", "nms_", "snmp_", "traffic_")
+RUM_RULE_PREFIX = "rum_"   # Sentinel RUM rules (app/rum/alerts.py)
 NMS_RULES = {"risky_config_change", "isp_outage", "icmp_down", "fw_resource_high", "fw_reboot", "log_feed_gap", "vpn_tunnel_down", "iac_drift",
              "tacacs_server_down", "tacacs_accounting_gap", "tacacs_missing_accounting", "tacacs_protocol_errors",
              "tacacs_backend_failures", "tacacs_config_change"}
@@ -73,6 +82,8 @@ def products_of(user) -> list[str]:
 
 
 def alert_product(rule_key: str) -> str:
+    if rule_key.startswith(RUM_RULE_PREFIX):
+        return "rum"
     return "nms" if rule_key in NMS_RULES or rule_key.startswith(NMS_RULE_PREFIXES) else "grid"
 
 
@@ -86,10 +97,6 @@ async def product_rule_keys(s, product: str, since=None) -> list[str]:
     if since is not None:
         q = q.where(Alert.last_seen >= since)
     return [k for k in (await s.execute(q)).scalars() if alert_product(k) == product]
-
-
-def rules_of(product: str, keys) -> list[str]:
-    return [k for k in keys if alert_product(k) == product]
 
 
 def site_allowed(user, site: str | None) -> bool:
@@ -128,3 +135,14 @@ def nms_rule_clause(col):
     """SQL condition: the alert rule column belongs to Sentinel NMS."""
     from sqlalchemy import or_
     return or_(col.in_(sorted(NMS_RULES)), *[col.like(f"{p}%") for p in NMS_RULE_PREFIXES])
+
+
+def rule_clause(product: str, col):
+    """SQL condition: the alert rule column belongs to one product (the SQL form of alert_product)."""
+    from sqlalchemy import and_, not_
+    rum = col.like(f"{RUM_RULE_PREFIX}%")
+    if product == "rum":
+        return rum
+    if product == "nms":
+        return nms_rule_clause(col)
+    return and_(not_(nms_rule_clause(col)), not_(rum))

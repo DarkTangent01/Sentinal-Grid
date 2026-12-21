@@ -20,7 +20,20 @@ read -r -p "This REPLACES current data with backup $TS. Type 'restore' to contin
 [ "$ok" = "restore" ] || exit 1
 docker compose stop api worker syslog traps
 docker compose exec -T postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < "backups/$TS/postgres.dump"
-chq "DROP DATABASE IF EXISTS $CLICKHOUSE_DB SYNC"
+# tables backup.sh left out (BACKUP_CLICKHOUSE_EXCLUDE) are not in the archive: keep the current ones instead of
+# dropping the whole database. Older backups have no such list and hold every table.
+EXCL=""; [ -f "backups/$TS/clickhouse_excluded" ] && EXCL=$(tr -d ' \n' < "backups/$TS/clickhouse_excluded")
+[[ -z "$EXCL" || "$EXCL" =~ ^[A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)*$ ]] || { echo "bad clickhouse_excluded in backups/$TS" >&2; exit 1; }
+if [ -z "$EXCL" ]; then
+  chq "DROP DATABASE IF EXISTS $CLICKHOUSE_DB SYNC"
+else
+  echo "[restore] keeping the current ClickHouse tables not in this backup: $EXCL"
+  NOTIN=$(printf '%s' "$EXCL" | sed "s/[^,]*/'&'/g")
+  # views first: a materialized view reading a kept table must not insert while its target is replaced
+  for t in $(chq "SELECT name FROM system.tables WHERE database = '$CLICKHOUSE_DB' AND name NOT IN ($NOTIN) ORDER BY engine NOT LIKE '%View', name"); do
+    chq "DROP TABLE IF EXISTS $CLICKHOUSE_DB.\`$t\` SYNC"
+  done
+fi
 chq "RESTORE DATABASE $CLICKHOUSE_DB FROM File('/backups/$TS.zip')"
 docker compose start api worker syslog traps
 echo "[restore] done"

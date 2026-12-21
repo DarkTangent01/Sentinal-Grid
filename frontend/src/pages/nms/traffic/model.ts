@@ -4,7 +4,7 @@
 export const TABS = [
   { key: "overview", label: "Overview" }, { key: "applications", label: "Applications" }, { key: "protocols", label: "Protocols & QUIC" },
   { key: "sources", label: "Top Sources" }, { key: "destinations", label: "Top Destinations" }, { key: "conversations", label: "Conversations" },
-  { key: "flows", label: "Flow Records" }, { key: "devices", label: "Devices" }, { key: "vlans", label: "VLAN Intelligence" }, { key: "interfaces", label: "Interfaces" },
+  { key: "flows", label: "Flow Records" }, { key: "map", label: "Traffic Map" }, { key: "patterns", label: "Patterns" }, { key: "devices", label: "Devices" }, { key: "vlans", label: "VLAN Intelligence" }, { key: "interfaces", label: "Interfaces" },
   { key: "domains", label: "DNS & Domains" }, { key: "detections", label: "Detections" }, { key: "rules", label: "Rules & Signatures" },
   { key: "settings", label: "Networks & Settings" }, { key: "collectors", label: "Collectors" },
 ] as const;
@@ -91,12 +91,6 @@ export function directionLabel(d: string | null | undefined): string {
   return DIRECTIONS.find(([k]) => k === d)?.[1] || d || "—";
 }
 
-export function shortNum(n: number | null | undefined): string {
-  if (n == null || !isFinite(n)) return "—";
-  const a = Math.abs(n);
-  return a >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(Math.round(n));
-}
-
 /** Detection-rule parameter editing: the value typed in the form, parsed as the default's type (null when invalid). */
 export function parseParam(def: unknown, text: string): unknown {
   if (typeof def === "boolean") return text === "true";
@@ -107,4 +101,42 @@ export function parseParam(def: unknown, text: string): unknown {
 
 export function paramText(v: unknown): string {
   return Array.isArray(v) ? v.join(", ") : v === undefined || v === null ? "" : String(v);
+}
+
+// ------------------------------------------------------------------ visualisations (Visuals.tsx; backend app/traffic/visual.py)
+export type VisualDim = "src_net" | "dst_net" | "src_vlan" | "dst_vlan" | "src_host" | "dst_host" | "app" | "category" | "proto" | "service" | "direction";
+export const DIM_LABELS: Record<VisualDim, string> = {
+  src_net: "Source network", dst_net: "Destination network", src_vlan: "Source VLAN", dst_vlan: "Destination VLAN", src_host: "Source host",
+  dst_host: "Destination host", app: "Application", category: "Category", proto: "Protocol", service: "Service port", direction: "Direction",
+};
+export const SANKEY_PRESETS: { path: string; label: string }[] = [
+  { path: "src_net,dst_net,app", label: "Source network → destination network → application" },
+  { path: "src_host,direction,app", label: "Source host → direction → application" },
+  { path: "src_vlan,dst_vlan,service", label: "Source VLAN → destination VLAN → service" },
+  { path: "src_net,dst_net,service", label: "Internal network → destination network → service" },
+  { path: "app,proto,direction", label: "Application → protocol → direction" },
+];
+
+/** 95th percentile (nearest rank) of the finite values; 0 when there are none. */
+export function p95(values: (number | null | undefined)[]): number {
+  const v = values.filter((x): x is number => typeof x === "number" && Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return 0;
+  return v[Math.min(v.length - 1, Math.ceil(0.95 * v.length) - 1)];
+}
+
+/** Axis / tooltip formatter for a series unit. */
+export function unitFormat(unit: "bps" | "pps" | "rate" | "count"): (v: number) => string {
+  const n = (v: number, d = 1) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : Number(v.toFixed(d)).toLocaleString());
+  if (unit === "bps") return (v) => fmtBpsShort(v);
+  if (unit === "pps") return (v) => `${n(v)} pps`;
+  if (unit === "rate") return (v) => `${n(v, 2)}/s`;
+  return (v) => n(v, 0);
+}
+
+function fmtBpsShort(v: number): string {
+  const u = ["bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"];
+  let i = 0;
+  let x = Math.abs(v);
+  while (x >= 1000 && i < u.length - 1) { x /= 1000; i++; }
+  return `${(v < 0 ? -x : x).toFixed(x >= 100 || i === 0 ? 0 : 1)} ${u[i]}`;
 }

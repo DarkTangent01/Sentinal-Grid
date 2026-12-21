@@ -24,6 +24,7 @@ from ..db.models import Alert, AlertRule, Firewall, Suppression, Switch, Traffic
 from ..db.pg import get_session
 from ..products import site_allowed
 from ..traffic import analytics as A
+from ..traffic import visual as V
 from ..traffic import networks as N
 from ..traffic import registry as R
 from ..traffic import settings as S
@@ -176,6 +177,40 @@ async def interfaces(f: Filters = Depends(filters), limit: int = Query(100, ge=1
 async def trends(f: Filters = Depends(filters), by: str = Query("none", pattern="^(none|app|direction|proto|category)$"),
                  top: int = Query(6, ge=1, le=12), s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
     return await _guard(A.cached(("tr", f.key(), by, top), lambda: A.trends(s, ch, f, by, top)))
+
+
+_DIM = "^(src_net|dst_net|src_vlan|dst_vlan|src_host|dst_host|app|category|proto|service|direction)$"
+
+
+@router.get("/series")
+async def series(f: Filters = Depends(filters), compare: bool = Query(False), s: AsyncSession = Depends(get_session),
+                 ch: ClickHouse = Depends(ch_dep)):
+    """Throughput, packet / flow rate, active hosts and direction per bucket (+ the previous period, aligned)."""
+    return await _guard(A.cached(("series", f.key(), compare), lambda: V.series(s, ch, f, compare)))
+
+
+@router.get("/heatmap")
+async def heatmap(f: Filters = Depends(filters), metric: str = Query("bytes", pattern="^(bytes|packets|flows)$"),
+                  tz: str = Query("UTC", max_length=64), s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
+    """Hourly averages per day of week × hour of day, in the viewer's time zone."""
+    return await _guard(A.cached(("heat", f.key(), metric, tz), lambda: V.heatmap(s, ch, f, metric, tz)))
+
+
+@router.get("/matrix")
+async def matrix(f: Filters = Depends(filters), rows: str = Query("src_net", pattern=_DIM), cols: str = Query("dst_net", pattern=_DIM),
+                 metric: str = Query("bytes", pattern="^(bytes|packets|flows)$"), top: int = Query(12, ge=2, le=20),
+                 s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
+    """Traffic between two dimensions; the long tail of each axis is folded into 'Other'."""
+    return await _guard(A.cached(("mx", f.key(), rows, cols, metric, top), lambda: V.matrix(s, ch, f, rows, cols, metric, top)))
+
+
+@router.get("/sankey")
+async def sankey(f: Filters = Depends(filters), path: str = Query("src_net,dst_net,app", max_length=200),
+                 metric: str = Query("bytes", pattern="^(bytes|packets|flows)$"), top: int = Query(8, ge=2, le=15),
+                 s: AsyncSession = Depends(get_session), ch: ClickHouse = Depends(ch_dep)):
+    """Traffic along a path of 2–4 dimensions (e.g. source network → destination network → application)."""
+    dims = [d.strip() for d in path.split(",") if d.strip()]
+    return await _guard(A.cached(("sk", f.key(), tuple(dims), metric, top), lambda: V.sankey(s, ch, f, dims, metric, top)))
 
 
 @router.get("/domains")

@@ -11,6 +11,8 @@
 #   (WORKER_SHARED_JOBS=1 on grid-worker).
 # - Each web listens on its own host port here (GRID_WEB_PORT / NMS_WEB_PORT); the two host names come with the
 #   deployment (phase 4 step 5).
+# - Sentinel SIM has no services of its own here yet: it runs in the combined api / worker / web. A split needs a
+#   sim-api, a sim-web and a worker with PRODUCT=sim (it runs the SIM discovery schedule).
 # - The poller (SNMP), access gateway, ansible runner, traps and flows receivers are NMS services already; the syslog
 #   receiver and ingress relay stay shared until the relay fan-out (phase 6).
 

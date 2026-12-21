@@ -86,6 +86,7 @@
 + /scripts/create-app-db-role.sh
 + /scripts/create-clickhouse-app-user.sh
 + /scripts/fix-syslog-conntrack.sh
++ /scripts/fix-udp-conntrack.sh
 + /scripts/release.sh
 + /scripts/security/
 + /scripts/security/docker-security-audit.sh

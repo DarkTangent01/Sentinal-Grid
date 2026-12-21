@@ -7,8 +7,8 @@ import twColors from "tailwindcss/colors";
 //
 // - Neutrals: "slate" is the cool slate scale (graphite night, cool-grey day); semantic surfaces (bg / panel / line)
 //   live in src/index.css.
-// - brand: the product accent. Sentinel Grid = teal, Sentinel NMS = indigo, switched by <html data-product="…">.
-//   Primary actions are teal in both products (solid-brand). Components only ever say "brand" / "solid-brand".
+// - brand: Sentinel blue (#2563EB) in every product; products are told apart by their mark, never by a theme.
+//   Components only ever say "brand" / "solid-brand".
 // - Status hues are fixed in meaning: emerald = healthy, amber = warning, red = critical, sky = informational,
 //   slate = unknown / disabled. Red / orange / amber are never used for decoration.
 // The day theme mirrors each scale (400 → 600 …), so classes written for the night UI (light text on dark surfaces)
@@ -19,13 +19,13 @@ const SCALES = {
   slate: twColors.slate, sky: twColors.sky, emerald: twColors.green, red: twColors.red, amber: twColors.amber, orange: twColors.orange,
   teal: twColors.teal, violet: twColors.violet, indigo: twColors.indigo,
 };
-const ACCENT = { grid: twColors.teal, nms: twColors.indigo };
+const ACCENT = { grid: twColors.blue };   // one Sentinel blue for every product (identity lives in the product mark)
 const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`; };
 const mirror = (scale, i) => scale[SHADES[Math.min(SHADES.length - 1, SHADES.length - i)]];
 
 const paletteColors = Object.fromEntries(HUES.map((h) => [h, Object.fromEntries(SHADES.map((s) => [s, v(`c-${h}-${s}`)]))]));
-const nightVars = {}, dayVars = {}, accentVars = { nms: [{}, {}], grid: [{}, {}] };
+const nightVars = {}, dayVars = {}, accentVars = { grid: [{}, {}] };
 for (const h of HUES.filter((x) => x !== "brand")) {
   SHADES.forEach((s, i) => {
     nightVars[`--c-${h}-${s}`] = rgb(SCALES[h][s]);
@@ -82,6 +82,7 @@ export default {
   },
   plugins: [plugin(({ addBase }) => addBase({
     ":root": nightVars, ":root.light": dayVars,
-    ':root[data-product="nms"]': accentVars.nms[0], ':root.light[data-product="nms"]': accentVars.nms[1],
+    // the sidebar is dark (#111827) in both themes: its subtree uses the night palette
+    ".nav-dark": nightVars,
   }))],
 };

@@ -5,7 +5,8 @@ import { escHtml, fmtBytes, fmtCompact, fmtTime, getTimezone } from "../lib/form
 import { fmtPct, sumKey, toTimePairs, topNWithOther } from "../lib/chartData";
 import { Empty } from "./ui";
 
-function axisTime(ms: number, bucket: number) {
+/** Time-axis label in the account's display timezone, as precise as the bucket size. */
+export function axisTime(ms: number, bucket: number) {
   const opts: Intl.DateTimeFormatOptions = bucket >= 86400 ? { month: "short", day: "2-digit" }
     : bucket >= 3600 ? { month: "short", day: "2-digit", hour: "2-digit", hour12: false }
     : { hour: "2-digit", minute: "2-digit", hour12: false };

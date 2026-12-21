@@ -22,6 +22,7 @@ from .. import investigate_brief, mitre, response, risk, socmetrics, zeek
 from ..db.ch import ClickHouse
 from ..db.models import Alert, AlertRule, Firewall, ResponseAction, User, Watchlist
 from ..db.pg import get_session
+from ..platform.alert_scope import may_see
 from ..products import alert_product, products_of
 from .deps import audit, ch_dep, current_user, iso
 
@@ -127,7 +128,7 @@ async def soc_executive(days: int = Query(7, ge=1, le=90), _: User = Depends(cur
 async def _alert(s: AsyncSession, aid: int, user: User) -> Alert:
     """An alert the caller may open: /api/alerts is a shared prefix, so the product check is per alert (as in api/alerts.py)."""
     a = await s.get(Alert, aid)
-    if not a or alert_product(a.rule_key) not in products_of(user):
+    if not a or not await may_see(s, user, a):   # product, and for RUM alerts the application (platform/alert_scope.py)
         raise HTTPException(404, "not found")
     return a
 

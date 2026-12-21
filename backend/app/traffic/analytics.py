@@ -62,6 +62,18 @@ def trend_bucket(f: Filters, src: str) -> int:
     return max(b, 3600) if src != "raw" else b
 
 
+def _dt(v) -> datetime | None:
+    """A ClickHouse DateTime as returned by either client (datetime or 'YYYY-MM-DD hh:mm:ss' text), UTC."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
 def _iso(v) -> str | None:
     if v is None:
         return None
@@ -109,7 +121,7 @@ async def overview(s: AsyncSession, ch, f: Filters) -> dict:
     a = Sql(ctx, src)
     apps = await _run(ch, a, f, [("app", a.app())], ["bytes"], limit=500)
     p = Sql(ctx, src)
-    protos = await _run(ch, p, f, [("proto", "proto")], ["bytes"], limit=300)
+    protos = await _run(ch, p, f, [("proto", "proto")], ["bytes", "packets", "flows"], limit=300)
     e = Sql(ctx, src)
     est = await _run(ch, e, f, [("sampled", "toUInt8(sampling > 1)")], ["bytes", "flows"], limit=5) if src != "ifh" else []
     bytes_total = _num(t, "bytes")
@@ -128,8 +140,22 @@ async def overview(s: AsyncSession, ch, f: Filters) -> dict:
         "external": dirs.get("inbound", 0) + dirs.get("outbound", 0), "transit": dirs.get("transit", 0),
         "unknown": unknown, "suspicious": int(suspicious),
         "sampled_bytes": sampled.get(1, (0, 0))[0], "measured_bytes": sampled.get(0, (0, 0))[0],
-    }, "networks_configured": ctx.nets.configured,
+        "avg_pps": round(_num(t, "packets") / span, 1),
+    }, "transport": _transport(protos), "networks_configured": ctx.nets.configured,
         "notes": _notes(ctx, sampled)}
+
+
+TRANSPORT = {6: "tcp", 17: "udp", 1: "icmp", 58: "icmp"}      # ICMPv6 counts with ICMP
+
+
+def _transport(protos: list[dict]) -> dict:
+    """Bytes / packets / flow records per transport: TCP, UDP, ICMP (v4 + v6), everything else (GRE, ESP, OSPF, …)."""
+    out = {k: {"bytes": 0, "packets": 0, "flows": 0} for k in ("tcp", "udp", "icmp", "other")}
+    for r in protos:
+        b = out[TRANSPORT.get(int(r["proto"]), "other")]
+        for k in b:
+            b[k] += _num(r, k)
+    return out
 
 
 def _notes(ctx: Ctx, sampled: dict) -> list[str]:
@@ -320,7 +346,8 @@ async def flows(s, ch, f: Filters, limit: int, offset: int, *, sensitive: bool) 
     mac = "src_mac, dst_mac," if sensitive else "'' AS src_mac, '' AS dst_mac,"
     rows = await ch.aquery(
         f"SELECT ts, exporter, version, in_if, out_if, src_ip, dst_ip, src_port, dst_port, proto, bytes, packets, vlan, dst_vlan, sampling, {mac} "
-        f"tcp_flags, l7, ({q.app()}) AS app, ({q.confidence()}) AS confidence, ({q.direction()}) AS direction FROM flows WHERE {where} "
+        f"tcp_flags, l7, flow_start, icmp_type, icmp_code, tos, flow_dir, "
+        f"({q.app()}) AS app, ({q.confidence()}) AS confidence, ({q.direction()}) AS direction FROM flows WHERE {where} "
         f"ORDER BY ts DESC LIMIT {int(min(limit, 500))} OFFSET {int(min(offset, 100_000))}", q.p)
     names = await device_names(s)
     return {**_meta(f, "raw"), "items": [{
@@ -329,7 +356,23 @@ async def flows(s, ch, f: Filters, limit: int, offset: int, *, sensitive: bool) 
         "dst_port": int(r["dst_port"]), "proto": int(r["proto"]), "proto_name": R.PROTOCOLS.get(int(r["proto"]), str(r["proto"])),
         "bytes": _num(r, "bytes"), "packets": _num(r, "packets"), "vlan": int(r["vlan"]) or None, "dst_vlan": int(r["dst_vlan"]) or None,
         "sampling": _num(r, "sampling"), "estimated": _num(r, "sampling") > 1 or r["version"] == "sflow5", "src_mac": r["src_mac"], "dst_mac": r["dst_mac"],
-        "tcp_flags": int(r["tcp_flags"]), "l7": r["l7"], "app": r["app"], "confidence": r["confidence"], "direction": r["direction"]} for r in rows]}
+        "tcp_flags": int(r["tcp_flags"]), "l7": r["l7"], "app": r["app"], "confidence": r["confidence"], "direction": r["direction"],
+        **_flow_detail(r)} for r in rows]}
+
+
+def _flow_detail(r: dict) -> dict:
+    """Start / duration, ICMP message, DSCP and exporter direction of one raw record. Duration is None when the export
+    carries no start / end (sFlow samples, and records stored before flow times were collected)."""
+    proto, end, start = int(r["proto"]), _dt(r["ts"]), _dt(r.get("flow_start")) or _dt(r["ts"])
+    dur = (end - start).total_seconds() if end and start else 0
+    known = r["version"] != "sflow5" and dur > 0
+    out = {"flow_start": _iso(start) if known else None, "duration_s": round(dur, 3) if known else None,
+           "tos": int(r.get("tos") or 0), "dscp": int(r.get("tos") or 0) >> 2, "dscp_name": R.dscp_label(int(r.get("tos") or 0)),
+           "flow_dir": {0: "ingress", 1: "egress"}.get(int(r.get("flow_dir", 255))), "icmp": None}
+    if proto in (1, 58):
+        t, c = int(r.get("icmp_type") or 0), int(r.get("icmp_code") or 0)
+        out["icmp"] = {"type": t, "code": c, "name": R.icmp_label(proto, t, c)}
+    return out
 
 
 async def device_names(s: AsyncSession) -> dict[str, str]:

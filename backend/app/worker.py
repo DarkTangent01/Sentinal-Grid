@@ -47,7 +47,7 @@ LOOP_PRODUCT = {
     "switch_polling": "nms", "firewall_polling": "nms", "policy_sync": "nms", "icmp": "nms", "tacacs": "nms",
     "service_checks": "nms", "iac": "nms", "wireless_analytics": "nms", "config_backup": "nms", "network_compliance": "nms",
     "wireless_integrations": "nms", "traffic_enrichment": "nms", "identity_index": "any",
-    "soc_summaries": "grid",
+    "soc_summaries": "grid", "sim_discovery": "sim", "rum_alerts": "rum",
 }
 # ngen_jobs entries -> product, same meaning
 JOB_PRODUCT = {"notifications": "shared", "reports": "any", "ti_feeds": "grid", "assets": "grid", "saved_searches": "grid",
@@ -55,10 +55,10 @@ JOB_PRODUCT = {"notifications": "shared", "reports": "any", "ti_feeds": "grid", 
 
 
 def worker_product(value: str | None) -> str | None:
-    """PRODUCT: "grid", "nms" or empty (both)."""
+    """PRODUCT: "grid", "nms", "sim", "rum" or empty (all)."""
     v = (value or "").strip().lower() or None
-    if v not in (None, "grid", "nms"):
-        raise SystemExit(f"PRODUCT: unknown product {value!r} (use grid or nms, or leave it empty for both)")
+    if v not in (None, "grid", "nms", "sim", "rum"):
+        raise SystemExit(f"PRODUCT: unknown product {value!r} (use grid, nms or sim, or leave it empty for all)")
     return v
 
 
@@ -374,7 +374,9 @@ def loop_plan(roles: set[str], shard: int, product: str | None = None, shared: b
         if shard == 0:
             plan += ["alert_evaluation", "retention", "ngen_jobs", "icmp", "tacacs", "service_checks", "iac", "wireless_analytics",
                      "config_backup", "network_compliance", "wireless_integrations", "traffic_enrichment", "identity_index",
-                     "soc_summaries"]
+                     "soc_summaries", "sim_discovery", "rum_alerts"]
+    if product == "rum":   # a RUM-only process: its alert_evaluation loop already evaluates the RUM rules
+        plan = [x for x in plan if x != "rum_alerts"]
     return [x for x in plan if runs(LOOP_PRODUCT[x], product, shared)]
 
 
@@ -400,6 +402,7 @@ async def main():
     from .platform.identity import run_identity as identity_index
     from .composition import LOADED
     from .socmetrics import REFRESH_SECONDS, refresh_summaries
+    from .sim.discovery import run_due as sim_discovery
     factories = {
         "loop_monitor": lambda: loop_monitor(stop), "switch_polling": lambda: switch_loop(stop), "firewall_polling": lambda: poll_loop(stop),
         "policy_sync": lambda: policy_loop(stop), "alert_evaluation": lambda: periodic(stop, s.alert_interval_seconds, lambda ch, db: run_rules(ch, db, product=product), "alert evaluation"),
@@ -419,7 +422,11 @@ async def main():
         # shared identity index (app/platform/identity.py): each product's contributors, every 5 minutes
         "identity_index": lambda: periodic(stop, 300, lambda ch, db: identity_index(ch, db, products=set(LOADED) or None), "identity index"),
         # SOC executive summary / SOC operations (app/socmetrics.py): precomputed so the dashboards open instantly
-        "soc_summaries": lambda: periodic(stop, REFRESH_SECONDS, refresh_summaries, "SOC summaries")}
+        "soc_summaries": lambda: periodic(stop, REFRESH_SECONDS, refresh_summaries, "SOC summaries"),
+        # Sentinel SIM scheduled discovery (app/sim/discovery.py): reads what NMS polled; proposals wait for approval
+        "sim_discovery": lambda: periodic(stop, 60, sim_discovery, "SIM discovery"),
+        # Sentinel RUM alert rules (app/rum/alerts.py): a standalone product, evaluated apart from the combined pass
+        "rum_alerts": lambda: periodic(stop, s.alert_interval_seconds, lambda ch, db: run_rules(ch, db, product="rum"), "RUM alert evaluation")}
     tasks = [asyncio.create_task(factories[name](), name=name) for name in loop_plan(roles, SHARD, product, shared)]
     if "core" in roles and SHARD == 0 and shared:
         if s.demo_mode:

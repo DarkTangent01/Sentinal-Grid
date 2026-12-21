@@ -8,8 +8,8 @@ export const MARK_NODES: [number, number, number][] = [[26.4, 10, 2.25], [5.6, 2
 
 export type MarkTone = "platform" | Product | "mono";
 /** Solid colours, no gradients, mid-tones that read on both themes: the platform mark is teal; Sentinel Grid teal,
- *  Sentinel NMS indigo. */
-export const MARK_COLOR: Record<Exclude<MarkTone, "mono">, string> = { platform: "#14B8A6", nms: "#6366F1", grid: "#14B8A6" };
+ *  Sentinel NMS indigo, Sentinel SIM amber. */
+export const MARK_COLOR: Record<Exclude<MarkTone, "mono">, string> = { platform: "#2563EB", nms: "#6366F1", grid: "#14B8A6", sim: "#F59E0B", rum: "#F43F5E" };
 
 /** The mark alone. tone "mono" paints with currentColor (inherits the text colour). */
 export function SentinelMark({ size = 24, tone = "platform", title, className = "" }: { size?: number; tone?: MarkTone; title?: string; className?: string }) {
@@ -32,20 +32,22 @@ export function SentinelTile({ size = 36, tone = "platform" }: { size?: number; 
   );
 }
 
-export const PRODUCT_NAME: Record<Product, string> = { nms: "Sentinel NMS", grid: "Sentinel Grid" };
-export const PRODUCT_TAGLINE: Record<Product, string> = { nms: "Network Monitoring & Intelligence", grid: "Security Intelligence Platform" };
+export const PRODUCT_TAGLINE: Record<Product, string> = { nms: "Network Monitoring & Intelligence", grid: "Security Intelligence Platform", sim: "Infrastructure Management", rum: "Real User Monitoring" };
+
+const ACCENT_CLS: Record<Product, string> = { grid: "text-teal-400", nms: "text-indigo-400", sim: "text-amber-400", rum: "text-rose-400" };
+const PRODUCT_WORD: Record<Product, string> = { grid: "Grid", nms: "NMS", sim: "SIM", rum: "RUM" };
 
 /** Mark + wordmark. With a product: "Sentinel NMS" / "Sentinel Grid" with the product word in its accent. */
 export function SentinelLogo({ product, size = 28, tagline = false, tile = false, className = "" }: {
   product?: Product; size?: number; tagline?: boolean; tile?: boolean; className?: string;
 }) {
-  const accent = product === "grid" ? "text-teal-400" : "text-indigo-400";
+  const accent = product ? ACCENT_CLS[product] : "";
   return (
     <span className={`inline-flex items-center gap-2.5 min-w-0 ${className}`}>
       {tile ? <SentinelTile size={size + 8} tone={product || "platform"} /> : <SentinelMark size={size} tone={product || "platform"} />}
       <span className="min-w-0 leading-none">
         <span className="block font-semibold tracking-[-0.02em] text-slate-100 truncate" style={{ fontSize: Math.round(size * 0.62) }}>
-          Sentinel{product && <span className={`ml-1 ${accent}`}>{product === "grid" ? "Grid" : "NMS"}</span>}
+          Sentinel{product && <span className={`ml-1 ${accent}`}>{PRODUCT_WORD[product]}</span>}
         </span>
         {tagline && product && <span className="block mt-1 text-[10.5px] font-medium tracking-[0.02em] text-subtle truncate">{PRODUCT_TAGLINE[product]}</span>}
       </span>

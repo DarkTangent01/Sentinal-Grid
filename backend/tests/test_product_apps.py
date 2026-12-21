@@ -23,7 +23,11 @@ def test_each_product_app_mounts_only_its_own_routers():
     assert not {"/api/switches", "/api/wireless", "/api/bgp", "/api/drift", "/api/fwhealth", "/api/isp"} & grid
     assert {"/api/switches", "/api/wireless", "/api/bgp", "/api/drift", "/api/fwhealth", "/api/isp", "/api/firewalls"} <= nms
     assert not {"/api/incidents", "/api/searches", "/api/identity", "/api/log-sources"} & nms
-    assert grid | nms == both          # the combined app is exactly the two products together
+    sim = _prefixes(create_app(product="sim"))
+    assert "/api/sim" in sim and not {"/api/switches", "/api/incidents"} & sim and "/api/sim" not in grid | nms
+    rum = _prefixes(create_app(product="rum"))
+    assert "/api/rum" in rum and not {"/api/switches", "/api/incidents", "/api/sim"} & rum and "/api/rum" not in grid | nms | sim
+    assert grid | nms | sim | rum == both    # the combined app is exactly the four products together
 
 
 def test_unknown_product_is_refused():
@@ -46,7 +50,15 @@ def test_worker_plan_per_product():
     combined = loop_plan(both, 0)
     grid = loop_plan(both, 0, "grid", shared=True)
     nms = loop_plan(both, 0, "nms", shared=False)
-    assert set(grid) | set(nms) == set(combined)                    # nothing lost, nothing new
+    sim = loop_plan(both, 0, "sim", shared=False)
+    rum = loop_plan(both, 0, "rum", shared=False)
+    # nothing lost, nothing new; a RUM-only worker evaluates RUM rules in its own alert_evaluation loop (product="rum"),
+    # so the separate rum_alerts loop exists only in workers that also evaluate other products
+    assert set(grid) | set(nms) | set(sim) | set(rum) | {"rum_alerts"} == set(combined)
+    assert "rum_alerts" in combined and "alert_evaluation" in rum and "rum_alerts" not in grid + nms + sim + rum
+    assert all(LOOP_PRODUCT[x] in ("any", "rum") for x in rum)
+    assert "sim_discovery" in sim and "sim_discovery" not in grid + nms
+    assert all(LOOP_PRODUCT[x] in ("any", "sim") for x in sim)
     assert grid == ["loop_monitor", "alert_evaluation", "retention", "ngen_jobs", "identity_index", "soc_summaries"]
     assert "retention" not in nms and "switch_polling" in nms and "alert_evaluation" in nms
     assert all(LOOP_PRODUCT[x] in ("any", "nms") for x in nms)

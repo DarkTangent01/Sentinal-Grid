@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { freqLabel, utilLevel } from "./Rf";
-import { ADMIN, NAV, activeItem } from "../../lib/products";
+import { activeItem } from "../../lib/products";
+import { navOf } from "../../lib/navigation/resolve";
 
 describe("RF formatting", () => {
   it("shows the bonded-block center only when it differs and never invents a frequency", () => {
@@ -16,7 +17,7 @@ describe("RF formatting", () => {
     expect(utilLevel(72, 70)).toBe("high");
   });
   it("routes the RF section under Sentinel NMS navigation", () => {
-    const nms = [...NAV.nms, ADMIN];
+    const nms = navOf("nms");
     expect(activeItem(nms, "/wireless", "?tab=rf-findings&rule=high_noise")).toBe("/wireless?tab=rf-findings");
     expect(activeItem(nms, "/wireless", "?tab=rf-radios")).toBe("/wireless?tab=rf-radios");
   });

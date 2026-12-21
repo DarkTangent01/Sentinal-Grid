@@ -24,7 +24,8 @@ from .test_iac import As
 from .test_switches import _CH
 from .wireless_fixtures import AP1, AP2, C1, C2, C3, c9800
 
-T0 = datetime(2026, 10, 28, 10, 0, tzinfo=timezone.utc)
+# relative to today: a fixed date ages out of the 30-day history range the API tests query
+T0 = (datetime.now(timezone.utc) - timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
 
 
 def test_registry_objects_are_readable_mib_objects_under_cisco_roots():
@@ -128,6 +129,29 @@ async def test_poll_persists_inventory_state_roams_and_history(db):
     await _poll(db, ch, wlc, cred, c9800(3, ap_table=False), 3)
     await db.refresh(aps[AP1])
     assert aps[AP1].state == "up" and wlc.health["wireless"]["ap_table_ok"] is False
+
+
+async def test_9800_client_ap_address_resolves_through_base_radio_mac(db):
+    """Catalyst 9800: cldcApMacAddress names the AP by an address that is not the AP table index; the base radio MAC
+    (bsnMobileStationAPMacAddr) resolves it. Stations only in the AIRESPACE tables are not clients."""
+    wlc, cred = await _seed(db)
+    ch = _CH()
+    alias = {AP1: "88:9c:ad:00:00:01", AP2: "88:9c:ad:00:00:02"}
+    ghost = "aa:bb:cc:00:00:99"
+    await _poll(db, ch, wlc, cred, c9800(0, cld_ap_alias=alias, airespace_only={ghost: AP1}), 0)
+    aps = {a.mac: a for a in (await db.execute(select(WirelessAp))).scalars()}
+    cl = {c.mac: c for c in (await db.execute(select(WirelessClient))).scalars()}
+    assert ghost not in cl and set(cl) == {C1, C2, C3}
+    assert cl[C1].ap_id == aps[AP1].id and cl[C3].ap_id == aps[AP2].id
+    assert cl[C1].ap_mac == alias[AP1]                          # kept as the controller names it: roams compare like with like
+    ov = await W.overview(db)
+    assert ov["clients_by_site"] == [{"site": "WH1", "clients": 3}] and all(r["ssid"] == "CORP" for r in ov["clients_by_ssid"])
+    # C1 roams AP1 → AP2: one roam, with both APs resolved; the unchanged clients do not roam
+    await _poll(db, ch, wlc, cred, c9800(1, cld_ap_alias=alias, clients={C1: (AP2, 1, -62, 30), C2: (AP1, 0, -81, 8), C3: (AP2, 1, -55, 40)}), 1)
+    roams = [e for e in (await db.execute(select(WirelessEvent))).scalars() if e.kind == "client_roam"]
+    assert len(roams) == 1 and roams[0].client_mac == C1
+    assert roams[0].data["from_ap_id"] == aps[AP1].id and roams[0].data["to_ap_id"] == aps[AP2].id
+    assert "WH1-AP-01" in roams[0].detail and "WH1-AP-02" in roams[0].detail
 
 
 async def test_plain_switch_never_polls_wireless(db):

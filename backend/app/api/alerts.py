@@ -2,13 +2,14 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import false, func, not_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..alerts.engine import product_of
 from ..db.models import Alert, AlertRule, Suppression, User
 from ..db.pg import get_session
-from ..products import alert_product, nms_rule_clause, products_of
+from ..products import ALERT_PRODUCTS, alert_product, products_of, rule_clause
+from ..platform.alert_scope import may_see, rum_alert_clause
 from .deps import audit, current_user, iso, require_admin
 
 router = APIRouter(prefix="/api", tags=["alerts"])
@@ -29,11 +30,11 @@ def alert_out(a: Alert) -> dict:
 @router.get("/alerts")
 async def list_alerts(status: list[str] = Query(default=[]), severity: list[str] = Query(default=[]), rule_key: str | None = None,
                       rule_prefix: str | None = Query(None, pattern=r"^[a-z0-9_]{1,32}$"), src_ip: str | None = None, page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200),
-                      product: str | None = Query(None, pattern=r"^(grid|nms)$"),
+                      product: str | None = Query(None, pattern=r"^(grid|nms|rum)$"),
                       user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     """product: Sentinel Grid (security detections) or Sentinel NMS (network operations) alerts; an account only ever
     sees alerts of the products it may use."""
-    q = _product_scope(select(Alert), user, product)
+    q = await _product_scope(s, select(Alert), user, product)
     if status:
         q = q.where(Alert.status.in_(status))
     if severity:
@@ -46,23 +47,30 @@ async def list_alerts(status: list[str] = Query(default=[]), severity: list[str]
         q = q.where(Alert.src_ip == src_ip)
     total = (await s.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
     rows = (await s.execute(q.order_by(Alert.last_seen.desc()).offset((page - 1) * size).limit(size))).scalars()
-    counts = dict((await s.execute(_product_scope(select(Alert.status, func.count()), user, product).group_by(Alert.status))).all())
+    counts = dict((await s.execute((await _product_scope(s, select(Alert.status, func.count()), user, product)).group_by(Alert.status))).all())
     return {"items": [alert_out(a) for a in rows], "total": total, "status_counts": counts}
 
 
-def _product_scope(q, user: User, product: str | None):
+async def _product_scope(s: AsyncSession, q, user: User, product: str | None):
     allowed = products_of(user)
-    want = [p for p in ([product] if product else allowed) if p in allowed]
+    # alerts belong to Grid, NMS or RUM (alert_product); Sentinel SIM raises none
+    want = [p for p in ([product] if product else allowed) if p in allowed and p in ALERT_PRODUCTS]
     if not want:
         return q.where(false())
-    if len(want) == 2:
-        return q
-    return q.where(nms_rule_clause(Alert.rule_key) if want[0] == "nms" else not_(nms_rule_clause(Alert.rule_key)))
+    clauses = []
+    for p in want:
+        c = rule_clause(p, Alert.rule_key)
+        if p == "rum":   # RUM alerts: only the applications the account may see (app/rum/access.py)
+            apps = await rum_alert_clause(s, user, Alert.group_key)
+            if apps is not None:
+                c = and_(c, apps)
+        clauses.append(c)
+    return q.where(or_(*clauses))
 
 
 async def _alert(s: AsyncSession, alert_id: int, user: User) -> Alert:
     a = await s.get(Alert, alert_id)
-    if not a or alert_product(a.rule_key) not in products_of(user):
+    if not a or not await may_see(s, user, a):
         raise HTTPException(404, "not found")
     return a
 
@@ -111,9 +119,14 @@ async def suppress(alert_id: int, body: SuppressIn, request: Request, user: User
 
 
 @router.get("/alert-rules")
-async def rules(_: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+async def rules(product: str | None = Query(None, pattern=r"^(grid|nms|rum)$"), user: User = Depends(current_user),
+                s: AsyncSession = Depends(get_session)):
+    """Detection rules of the products the account may use (one product with ?product=)."""
+    mine = set(products_of(user))
+    want = {product} & mine if product else mine
     return [{"key": r.key, "name": r.name, "description": r.description, "severity": r.severity, "enabled": r.enabled,
-             "params": r.params, "mitre": r.mitre or {}} for r in (await s.execute(select(AlertRule).order_by(AlertRule.key))).scalars()]
+             "params": r.params, "mitre": r.mitre or {}, "product": alert_product(r.key)}
+            for r in (await s.execute(select(AlertRule).order_by(AlertRule.key))).scalars() if alert_product(r.key) in want]
 
 
 class RuleIn(BaseModel):

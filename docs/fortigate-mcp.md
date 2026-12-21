@@ -16,7 +16,14 @@ sends HTTP GET requests, so the server **cannot change a firewall**.
 | `find_shadowed_rules` | Policies that are fully shadowed, redundant or overlapping, with evidence and steps to verify |
 | `audit_system_config` | Hardening checks, each marked pass, fail or unknown |
 | `get_traffic_logs` | Traffic logs for a policy (or port), summarized by destination IP, hostname/SNI, port, protocol, app and action, with session/byte counts, distinct sources and a few raw samples |
-| `audit_report` | All of the above for one firewall, with severity totals |
+| `audit_report` | Policy, shadow-rule and hardening audits for one firewall, with severity totals |
+| `get_bgp` | BGP settings and live state: AS, router-id, every neighbor with session state, filters, timers, BFD and whether a password is set; best paths per neighbor, and optionally the paths themselves |
+| `audit_bgp` | BGP findings (see below) |
+| `get_ipsec_tunnels` | IPsec tunnels with live status, WAN address, remote gateway, IKE version, proposals, DH groups, DPD, tunnel IPs, ADVPN settings and phase 2 selectors. Pre-shared keys are never returned |
+| `audit_ipsec` | IPsec findings (see below) |
+| `get_sdwan` | SD-WAN zones, members with link state, health checks with per-member latency/jitter/loss and SLA status, and rules |
+| `audit_sdwan` | SD-WAN findings (see below) |
+| `vpn_topology` | Every firewall in the inventory at once: which pairs are joined by working tunnels and BGP, single points of failure, sites with one upstream, pairs with no direct tunnel, ADVPN tunnels and tunnels to peers outside the inventory |
 
 **Policy checks:**
 - `ANY_ANY_ANY` (critical)
@@ -38,6 +45,35 @@ findings as prompts to ask the rule's owner, not as proof the rule is unused.
 
 When a setting is missing on the device, or the token can't read it, the check is reported as `unknown`, never
 `pass`.
+
+**BGP checks:** `NEIGHBOR_DOWN` (high); `NO_INBOUND_FILTER`, `NEXT_HOP_SELF_ON_RR_CLIENT`,
+`NEIGHBOR_STATE_UNKNOWN` (medium); `NO_OUTBOUND_FILTER`, `NO_MAXIMUM_PREFIX`, `NO_PASSWORD`, `SLOW_FAILURE_DETECTION`
+(no BFD and a hold time over 30 s), `NO_GRACEFUL_RESTART`, `NO_ROUTER_ID`, `NEIGHBOR_SHUTDOWN` (low);
+`NO_IBGP_MULTIPATH`, `NO_CLUSTER_ID` (info). `NEXT_HOP_SELF_ON_RR_CLIENT` matters for ADVPN: a hub that rewrites the
+next hop toward its spokes forces all spoke-to-spoke traffic through itself, so shortcuts never form.
+
+**IPsec checks:** `TUNNEL_DOWN`, `IKEV1_AGGRESSIVE_PSK`, `WEAK_DH_GROUP` (1, 2 or 5), `P2_WEAK_DH_GROUP` (high);
+`TUNNEL_PARTIAL`, `IKEV1`, `WEAK_PROPOSAL` (DES, 3DES, MD5, SHA1), `P2_WEAK_PROPOSAL`, `P2_NO_PFS`, `DPD_DISABLED`
+(medium); `NO_TUNNEL_IP` (info). A phase 2 selector with auto-negotiate disabled stays down until traffic needs it,
+so confirm a `TUNNEL_DOWN` on the firewall before acting on it.
+
+**SD-WAN checks:** `MEMBER_DOWN`, `HEALTH_CHECK_FAILING` (high); `SLA_NOT_MET`, `RULE_NO_HEALTH_CHECK`,
+`RULE_MISSING_HEALTH_CHECK` (medium); `MEMBER_NOT_MONITORED`, `HC_KEEPS_ROUTES`, `RULE_SINGLE_MEMBER` (low);
+`RULE_DISABLED` (info).
+
+**VPN topology:** `vpn_topology` reads tunnels, interfaces and BGP from every firewall in the inventory (or the
+`firewalls` you list) in parallel. It matches a static tunnel to its peer by public address: the tunnel's remote
+gateway must be one of the other firewall's interface addresses, and the peer's tunnel must point back at this side's
+WAN (or `local-gw`) address. The BGP session over a tunnel is the neighbor at the tunnel's remote IP. Each pair of
+firewalls is `connected` (tunnel up and BGP established), `tunnel_up_no_bgp`, `configured_down` or `none`.
+Findings: `SINGLE_POINT_OF_FAILURE` (a firewall whose loss splits the others), `BGP_DOWN_ON_UP_TUNNEL`,
+`NOT_FULLY_CONNECTED` (high); `SINGLE_UPSTREAM`, `PAIR_SINGLE_TUNNEL`, `PAIR_TUNNELS_DOWN`, `ONE_SIDED_TUNNEL`
+(medium). `missing_direct_pairs` lists the pairs with no working direct tunnel, which are the candidates for ADVPN
+shortcuts. Tunnels behind NAT, or whose peer has a DHCP or PPPoE WAN address, can't be matched and are listed under
+`external_tunnels`. A firewall that can't be read is listed under `unreachable` and left out of the analysis.
+
+The API admin profile needs read access to **Network** (router, SD-WAN) and **VPN** for these tools; an endpoint it
+can't read is named in `unavailable`.
 
 **Traffic logs:** `get_traffic_logs` reads what the FortiGate exposes through its log API, so pick the `device` where
 it keeps logs: `disk`, `memory` (a small recent buffer), `fortianalyzer` or `forticloud`. A `disk` 404 means the unit
@@ -94,6 +130,17 @@ firewalls:
 
 `token_env` must be an upper-case variable name. If a token is pasted there, the server refuses to start rather than
 use it. Delete example entries you don't have.
+
+Put the tokens themselves in `backend/.env`, next to the inventory (git-ignored; set `FGT_MCP_ENV_FILE` to use another
+path). Give each firewall its own variable, because a FortiGate token only works on the firewall that issued it:
+
+```bash
+touch backend/.env && chmod 600 backend/.env        # the server ignores the file if others can read it
+read -rs "T?GGN02 API token: " && printf 'FGT_TOKEN_GGN02=%s\n' "$T" >> backend/.env && unset T
+```
+
+The file is re-read on every tool call, so adding or rotating a token needs no restart. A variable set in the server's
+registration (`--env`, step 5) takes precedence over the same name in the file.
 
 ### 4. Trust the firewall's HTTPS certificate
 
@@ -155,13 +202,16 @@ Sessions load MCP servers when they start, so one that was already open won't ha
 - "Run an audit report on dc-fw1 and list the critical and high findings with fixes."
 - "Which policies on dc-fw1 are shadowed by an earlier rule? Show the evidence."
 - "Audit the system hardening of dc-fw1, failed checks only."
+- "Show the VPN topology across all firewalls and any single points of failure."
+- "Audit BGP and IPsec on dc-fw1, high findings only."
 
 In a terminal session, `/mcp` shows the server and its tools.
 
 ### Changing tokens, firewalls or settings
 
 - **Inventory changes** (new firewall, host, port, CA) take effect in the next session; no re-registration needed.
-- **New or rotated token:** remove and re-add the registration (steps 5.1 to 5.3):
+- **New or rotated token in `backend/.env`:** takes effect on the next tool call.
+- **New or rotated token passed with `--env`:** remove and re-add the registration (steps 5.1 to 5.3):
   ```bash
   claude mcp remove fortigate-audit -s local
   ```
@@ -176,7 +226,8 @@ In a terminal session, `/mcp` shows the server and its tools.
 | `zsh: command not found: claude` | Use `~/.local/bin/claude`, or add `~/.local/bin` to PATH (step 5). |
 | `claude mcp list` shows *Failed to connect* with `ENOENT` | It was registered from another folder, so `$PWD` paths are wrong. `claude mcp remove fortigate-audit -s local` in that folder, then repeat step 5 from `fortisiem`. |
 | *Conflicting scopes* warning | The same name is registered twice (e.g. a `.mcp.json` and `claude mcp add`). Keep one: `claude mcp remove fortigate-audit -s project` or `-s local`. |
-| *environment variable FGT_TOKEN_… is not set* | The registration lacks `--env` for that firewall's `token_env`. Re-register with it. |
+| *FGT_TOKEN_… is not set in the environment or in …/.env* | Add that firewall's `token_env` to `backend/.env` (or the registration's `--env`). |
+| *… is readable by other users; run: chmod 600 …* | The token file is group/world readable, so it is ignored. Run the `chmod` shown. |
 | *token_env must be the NAME of an environment variable* | A token was pasted into the inventory. Replace it with the variable name, and regenerate that token. |
 | *authentication failed* | Wrong or rotated token, or this machine isn't in the API admin's Trusted Hosts. |
 | *TLS certificate verification failed* | Step 4. Don't set `verify_tls: false`. |

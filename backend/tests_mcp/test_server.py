@@ -201,7 +201,8 @@ async def test_all_tools_are_read_only():
     tools = await server.mcp.list_tools()
     assert {t.name for t in tools} == {"list_firewalls", "check_connection", "get_policies", "audit_policies",
                                        "find_shadowed_rules", "audit_system_config", "get_traffic_logs",
-                                       "audit_report"}
+                                       "audit_report", "get_bgp", "audit_bgp", "get_ipsec_tunnels", "audit_ipsec",
+                                       "get_sdwan", "audit_sdwan", "vpn_topology"}
     assert all(t.annotations.readOnlyHint and not t.annotations.destructiveHint for t in tools)
 
 

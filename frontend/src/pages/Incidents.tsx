@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useMe } from "../lib/context";
 import { fmtNum } from "../lib/format";
-import { Card, Empty, Field, IpLink, Kpi, Loading, Modal, Sev, TableWrap, Tabs, Time, Trunc, rowProps, useExplore } from "../components/ui";
+import { Card, Empty, Field, IpLink, Kpi, Loading, Modal, PageHeader, Sev, TableWrap, Tabs, Time, Trunc, rowProps, useDebounced, useExplore, useOwnPageHeader } from "../components/ui";
+import { Column, DataTable } from "../components/DataTable";
 import { ActionForm } from "./Soc";
 import { Mitre, TACTIC_NAMES } from "../components/Mitre";
 
@@ -23,16 +24,37 @@ function SlaBadge({ sla, status }: { sla: any; status: string }) {
   return <span className="pill bg-chip text-slate-300" title="Resolve-by">due <Time v={sla.resolve_due} /></span>;
 }
 
+const INCIDENT_COLS: Column<any>[] = [
+  { key: "id", label: "#", num: true, className: "font-mono" },
+  { key: "severity", label: "Severity", render: (i) => <Sev s={i.severity} /> },
+  { key: "title", label: "Incident", className: "min-w-[16rem]",
+    render: (i) => <><Trunc text={i.title} max="max-w-[34rem]" />{i.asset_criticality === "critical" && <span className="pill text-red-300 ml-1">critical asset</span>}</> },
+  { key: "status", label: "Status", value: (i) => i.status.replace("_", " "), render: (i) => <span className={`pill ${STATUS_CLS[i.status]}`}>{i.status.replace("_", " ")}</span> },
+  { key: "tactics", label: "Tactics", className: "text-xs min-w-[10rem]", value: (i) => i.tactics.map((t: string) => TACTIC_NAMES[t] || t).join(" → ") || "—" },
+  { key: "alert_count", label: "Alerts", num: true },
+  { key: "assignee", label: "Assignee", className: "text-xs", render: (i) => i.assignee || <span className="text-slate-400">unassigned</span> },
+  { key: "last_seen", label: "Last activity", render: (i) => <Time v={i.last_seen} /> },
+  { key: "sla", label: "SLA", value: (i) => i.sla?.resolve_due || "", render: (i) => <SlaBadge sla={i.sla} status={i.status} /> },
+];
+
 export function Incidents() {
   const nav = useNavigate();
   const [status, setStatus] = useState("open");
+  const [severity, setSeverity] = useState("");
+  const [text, setText] = useState("");
+  const search = useDebounced(text.trim(), 400);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [status, severity, search]);
   const statuses = status === "open" ? ["open", "in_progress"] : status === "all" ? [] : [status];
-  const q = useQuery({ queryKey: ["incidents", status], queryFn: () => api<any>("/incidents", { params: { status: statuses, size: 200 } }), refetchInterval: 30_000 });
+  const SIZE = 50;
+  const q = useQuery({ queryKey: ["incidents", status, severity, search, page], placeholderData: keepPreviousData, refetchInterval: 30_000,
+    queryFn: () => api<any>("/incidents", { params: { status: statuses, severity: severity || undefined, q: search || undefined, page, size: SIZE } }) });
   const stats = useQuery({ queryKey: ["incident-stats"], queryFn: () => api<any>("/incidents/stats", { params: { days: 30 } }), refetchInterval: 60_000 });
   const c = q.data?.status_counts || {};
   const st = stats.data || {};
   return (
     <div className="space-y-4 min-w-0">
+      <PageHeader title="Incidents" sub="Incidents group related alerts about one entity (IP, VPN user or firewall) within 24 h. Severity rises when alerts span several MITRE ATT&CK tactics or a critical asset is involved." />
       <div className="kpi-grid">
         <Kpi label="Open critical" value={fmtNum(st.open_by_severity?.critical)} tone={st.open_by_severity?.critical ? "bad" : undefined} />
         <Kpi label="Open high" value={fmtNum(st.open_by_severity?.high)} tone={st.open_by_severity?.high ? "warn" : undefined} />
@@ -45,21 +67,16 @@ export function Incidents() {
       <Tabs value={status} onChange={setStatus} tabs={[
         { key: "open", label: `Open (${(c.open || 0) + (c.in_progress || 0)})` }, { key: "in_progress", label: `In progress (${c.in_progress || 0})` },
         { key: "resolved", label: `Resolved (${c.resolved || 0})` }, { key: "closed", label: `Closed (${c.closed || 0})` }, { key: "all", label: "All" }]} />
-      <p className="text-xs text-muted">Incidents group related alerts about one entity (IP, VPN user or firewall) within 24 h. Severity rises when alerts span several MITRE ATT&CK tactics or a critical asset is involved.</p>
-      <Card>
-        <Loading q={q} />
-        {q.data && !q.data.items.length && <Empty text="No incidents in this view." />}
-        {!!q.data?.items.length && <TableWrap><table className="tbl">
-          <thead><tr><th>#</th><th>Severity</th><th className="w-full">Incident</th><th>Status</th><th>Tactics</th><th className="num">Alerts</th><th>Assignee</th><th>Last activity</th><th>SLA</th></tr></thead>
-          <tbody>{q.data.items.map((i: any) => (
-            <tr key={i.id} {...rowProps(() => nav(`/incidents/${i.id}`))} aria-label={`Open incident ${i.id}`}>
-              <td className="num font-mono">{i.id}</td><td className="nowrap"><Sev s={i.severity} /></td>
-              <td className="min-w-[16rem]"><Trunc text={i.title} max="max-w-[34rem]" />{i.asset_criticality === "critical" && <span className="pill text-red-300 ml-1">critical asset</span>}</td>
-              <td className="nowrap"><span className={`pill ${STATUS_CLS[i.status]}`}>{i.status.replace("_", " ")}</span></td>
-              <td className="text-xs min-w-[10rem]">{i.tactics.map((t: string) => TACTIC_NAMES[t] || t).join(" → ") || "—"}</td>
-              <td className="num">{i.alert_count}</td><td className="text-xs nowrap">{i.assignee || <span className="text-slate-400">unassigned</span>}</td>
-              <td><Time v={i.last_seen} /></td><td className="nowrap"><SlaBadge sla={i.sla} status={i.status} /></td>
-            </tr>))}</tbody></table></TableWrap>}
+      <Card bodyClass="!p-0">
+        <DataTable id="incidents" rows={q.data?.items} loading={q.isLoading} error={q.error} columns={INCIDENT_COLS} rowKey={(i) => i.id}
+          onRowClick={(i) => nav(`/incidents/${i.id}`)} empty="No incidents in this view." exportName={`incidents-${status}`}
+          server={{ page, size: SIZE, total: q.data?.total, onPage: setPage }}
+          toolbar={<>
+            <input aria-label="Search incidents" className="input py-1 w-full sm:w-56" placeholder="Search title, entity…" value={text} onChange={(e) => setText(e.target.value)} />
+            <select aria-label="Severity" className="input py-1" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <option value="">All severities</option>{["critical", "high", "medium", "low"].map((x) => <option key={x} value={x}>{x}</option>)}</select>
+            {q.data && <span className="text-xs text-subtle tabular-nums">{fmtNum(q.data.total)} incidents</span>}
+          </>} />
       </Card>
       <AnalystWorkload />
     </div>
@@ -126,6 +143,7 @@ function LinkedIncidents({ i, onChange }: { i: any; onChange: () => void }) {
 }
 
 export function IncidentDetail() {
+  useOwnPageHeader();   // draws its own <h1>
   const { id = "" } = useParams();
   const me = useMe();
   const nav = useNavigate();

@@ -5,6 +5,8 @@ node_modules/
 frontend/dist/
 frontend/dist-grid/
 frontend/dist-nms/
+frontend/dist-sim/
+frontend/dist-rum/
 backups/
 deploy/certs/*.key
 deploy/certs/*.crt
@@ -34,3 +36,9 @@ secrets/
 .env.pre-secrets.*
 .venv-mcp/
 backend/fortigate-inventory.yaml
+backend/.env
+backend/fortigate-dc-fw1-ca.pem
+backend/FortiGate_CA_SSL_BLR.pem
+backend/FortiGate_CA_SSL_MUM.pem
+backend/FortiGate_CA_SSL_ZFSL.pem
+backend/FortiGate_CA_SSL.pem

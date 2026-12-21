@@ -2,7 +2,7 @@ import { ComponentType, lazy, ReactNode, Suspense, useEffect, useState } from "r
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./lib/api";
-import { FilterProvider, Me, MeCtx } from "./lib/context";
+import { FilterProvider, Me, MeCtx, ProductCtx } from "./lib/context";
 import { setTimezone } from "./lib/format";
 import { Layout } from "./components/Layout";
 import { Login } from "./pages/Login";
@@ -72,13 +72,49 @@ const MaintenancePage = /*#__PURE__*/ page(() => import("./pages/nms/Operations"
 const ServicesPage = /*#__PURE__*/ page(() => import("./pages/nms/Operations"), "ServicesPage");
 const SnmpPage = /*#__PURE__*/ page(() => import("./pages/snmp/SnmpPage"), "SnmpPage");
 const Wireless = /*#__PURE__*/ page(() => import("./pages/wireless/WirelessPage"), "Wireless");
+const SimOverview = /*#__PURE__*/ page(() => import("./pages/sim/Overview"), "SimOverview");
+const SimDevices = /*#__PURE__*/ page(() => import("./pages/sim/Devices"), "SimDevices");
+const SimDeviceDetail = /*#__PURE__*/ page(() => import("./pages/sim/DeviceDetail"), "SimDeviceDetail");
+const SimSites = /*#__PURE__*/ page(() => import("./pages/sim/Sites"), "SimSites");
+const SimSiteDetail = /*#__PURE__*/ page(() => import("./pages/sim/Sites"), "SimSiteDetail");
+const SimCatalog = /*#__PURE__*/ page(() => import("./pages/sim/Catalog"), "SimCatalog");
+const SimSettings = /*#__PURE__*/ page(() => import("./pages/sim/Settings"), "SimSettings");
+const SimIpam = /*#__PURE__*/ page(() => import("./pages/sim/Ipam"), "SimIpam");
+const SimInterfaces = /*#__PURE__*/ page(() => import("./pages/sim/Interfaces"), "SimInterfaces");
+const SimTopology = /*#__PURE__*/ page(() => import("./pages/sim/Topology"), "SimTopology");
+const SimRacks = /*#__PURE__*/ page(() => import("./pages/sim/Racks"), "SimRacks");
+const SimCircuits = /*#__PURE__*/ page(() => import("./pages/sim/Circuits"), "SimCircuits");
+const SimDiscovery = /*#__PURE__*/ page(() => import("./pages/sim/Discovery"), "SimDiscovery");
+const SimReconciliation = /*#__PURE__*/ page(() => import("./pages/sim/Discovery"), "SimReconciliation");
+const SimReports = /*#__PURE__*/ page(() => import("./pages/sim/Reports"), "SimReports");
+const RumOverview = /*#__PURE__*/ page(() => import("./pages/rum/Overview"), "RumOverview");
+const RumLive = /*#__PURE__*/ page(() => import("./pages/rum/Overview"), "RumLive");
+const RumApplications = /*#__PURE__*/ page(() => import("./pages/rum/Applications"), "RumApplications");
+const RumApplicationDetail = /*#__PURE__*/ page(() => import("./pages/rum/Applications"), "RumApplicationDetail");
+const RumVitals = /*#__PURE__*/ page(() => import("./pages/rum/Performance"), "RumVitals");
+const RumPages = /*#__PURE__*/ page(() => import("./pages/rum/Performance"), "RumPages");
+const RumApi = /*#__PURE__*/ page(() => import("./pages/rum/Performance"), "RumApi");
+const RumResources = /*#__PURE__*/ page(() => import("./pages/rum/Performance"), "RumResources");
+const RumErrors = /*#__PURE__*/ page(() => import("./pages/rum/Errors"), "RumErrors");
+const RumErrorDetail = /*#__PURE__*/ page(() => import("./pages/rum/Errors"), "RumErrorDetail");
+const RumSessions = /*#__PURE__*/ page(() => import("./pages/rum/Sessions"), "RumSessions");
+const RumSessionDetail = /*#__PURE__*/ page(() => import("./pages/rum/Sessions"), "RumSessionDetail");
+const RumAnalytics = /*#__PURE__*/ page(() => import("./pages/rum/Analytics"), "RumAnalytics");
+const RumAlerts = /*#__PURE__*/ page(() => import("./pages/rum/Admin"), "RumAlerts");
+const RumIngestion = /*#__PURE__*/ page(() => import("./pages/rum/Admin"), "RumIngestion");
+const RumSetup = /*#__PURE__*/ page(() => import("./pages/rum/Admin"), "RumSetup");
 import { NoAccess, ProductSelect } from "./pages/ProductSelect";
 import { PRODUCT, Product, buildProducts, entryTarget, forgetProducts, lastProduct, productOfLocation, rememberProduct } from "./lib/products";
+import { deniedAt } from "./lib/navigation/resolve";
+import { PageState } from "./components/ui";
+import { RouteErrorBoundary } from "./components/ErrorBoundary";
 
 // Build-time product (npm run build:grid | build:nms set VITE_PRODUCT): literal comparisons, so the bundler drops the other product's
 // routes and, with them, its lazily loaded pages (the page() calls are marked pure). Ownership: lib/products.ts OWN.
-const WITH_GRID = import.meta.env.VITE_PRODUCT !== "nms";
-const WITH_NMS = import.meta.env.VITE_PRODUCT !== "grid";
+const WITH_GRID = !import.meta.env.VITE_PRODUCT || import.meta.env.VITE_PRODUCT === "grid";
+const WITH_NMS = !import.meta.env.VITE_PRODUCT || import.meta.env.VITE_PRODUCT === "nms";
+const WITH_SIM = !import.meta.env.VITE_PRODUCT || import.meta.env.VITE_PRODUCT === "sim";
+const WITH_RUM = !import.meta.env.VITE_PRODUCT || import.meta.env.VITE_PRODUCT === "rum";
 
 /** Route-level code splitting: a page, and the chart/map libraries only it uses, load on its first visit. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -132,31 +168,71 @@ function Shell({ me, onLogout, loadMe }: { me: Me; onLogout: () => void; loadMe:
     return () => { delete document.documentElement.dataset.product; };
   }, [product]);
   return (
-    <FilterProvider>
+    <ProductCtx.Provider value={product}><FilterProvider>
       <Layout onLogout={onLogout} product={product}>
-        {owner && !me.products.includes(owner) ? <ProductDenied want={owner} have={product} /> : <Pages loadMe={loadMe} />}
+        {owner && !me.products.includes(owner) ? <ProductDenied want={owner} have={product} /> : <Guard me={me} product={product}><Pages loadMe={loadMe} /></Guard>}
       </Layout>
-    </FilterProvider>
+    </FilterProvider></ProductCtx.Provider>
   );
 }
 
 function ProductDenied({ want, have }: { want: Product; have: Product }) {
-  return <Notice title={`No access to ${PRODUCT[want].name}`}>
+  return <PageState title={`No access to ${PRODUCT[want].name}`}>
     This page belongs to {PRODUCT[want].name}, which your account cannot use. Ask an administrator for access, or return to{" "}
-    <Link className="link" to={PRODUCT[have].home}>{PRODUCT[have].name}</Link>.</Notice>;
+    <Link className="link" to={PRODUCT[have].home}>{PRODUCT[have].name}</Link>.</PageState>;
 }
 
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return <div role="alert" className="card !block max-w-xl mx-auto mt-10 p-6 text-center"><h1 className="text-lg font-bold mb-2">{title}</h1>
-    <p className="text-sm text-muted">{children}</p></div>;
+/** A page (or tab) this account's role or permissions do not cover: say so instead of opening a page whose API calls
+ *  would all be refused. The API refuses them regardless; this is only the clear message. */
+function Guard({ me, product, children }: { me: Me; product: Product; children: ReactNode }) {
+  const loc = useLocation();
+  const denied = deniedAt(product, loc.pathname, loc.search, me);
+  if (!denied) return <>{children}</>;
+  return <PageState title={`No access to ${denied.label}`}>
+    {denied.admin ? "This page is for administrators." : "Your account does not have the permission this page needs."}{" "}
+    Ask an administrator for access, or return to <Link className="link" to={PRODUCT[product].home}>{PRODUCT[product].name}</Link>.</PageState>;
 }
 
 function Pages({ loadMe }: { loadMe: () => void }) {
+  const { pathname } = useLocation();
   return (
-        <Suspense fallback={<div role="status" className="p-6 text-sm text-muted">Loading…</div>}>
+      <RouteErrorBoundary key={pathname}>
+        <Suspense fallback={<PageSkeleton />}>
           <Routes>
             {WITH_GRID && <Route path="/grid" element={<Dashboard />} />}
             {WITH_NMS && <Route path="/nms" element={<NmsDashboard />} />}
+            {WITH_RUM && <Route path="/rum" element={<RumOverview />} />}
+            {WITH_RUM && <Route path="/rum/live" element={<RumLive />} />}
+            {WITH_RUM && <Route path="/rum/applications" element={<RumApplications />} />}
+            {WITH_RUM && <Route path="/rum/applications/:id" element={<RumApplicationDetail />} />}
+            {WITH_RUM && <Route path="/rum/performance" element={<RumVitals />} />}
+            {WITH_RUM && <Route path="/rum/pages" element={<RumPages />} />}
+            {WITH_RUM && <Route path="/rum/api" element={<RumApi />} />}
+            {WITH_RUM && <Route path="/rum/resources" element={<RumResources />} />}
+            {WITH_RUM && <Route path="/rum/errors" element={<RumErrors />} />}
+            {WITH_RUM && <Route path="/rum/errors/:gid" element={<RumErrorDetail />} />}
+            {WITH_RUM && <Route path="/rum/sessions" element={<RumSessions />} />}
+            {WITH_RUM && <Route path="/rum/sessions/:sid" element={<RumSessionDetail />} />}
+            {WITH_RUM && <Route path="/rum/analytics" element={<RumAnalytics />} />}
+            {WITH_RUM && <Route path="/rum/alerts" element={<RumAlerts />} />}
+            {WITH_RUM && <Route path="/rum/ingestion" element={<RumIngestion />} />}
+            {WITH_RUM && <Route path="/rum/setup" element={<RumSetup />} />}
+            {WITH_SIM && <Route path="/sim" element={<SimOverview />} />}
+            {WITH_SIM && <Route path="/sim/devices" element={<SimDevices />} />}
+            {WITH_SIM && <Route path="/sim/devices/:id" element={<SimDeviceDetail />} />}
+            {WITH_SIM && <Route path="/sim/sites" element={<SimSites />} />}
+            {WITH_SIM && <Route path="/sim/sites/:id" element={<SimSiteDetail />} />}
+            {WITH_SIM && <Route path="/sim/catalog" element={<SimCatalog />} />}
+            {WITH_SIM && <Route path="/sim/settings" element={<SimSettings />} />}
+            {WITH_SIM && <Route path="/sim/ipam" element={<Navigate to="/sim/ipam/prefixes" replace />} />}
+            {WITH_SIM && <Route path="/sim/ipam/:tab" element={<SimIpam />} />}
+            {WITH_SIM && <Route path="/sim/interfaces" element={<SimInterfaces />} />}
+            {WITH_SIM && <Route path="/sim/topology" element={<SimTopology />} />}
+            {WITH_SIM && <Route path="/sim/racks" element={<SimRacks />} />}
+            {WITH_SIM && <Route path="/sim/circuits" element={<SimCircuits />} />}
+            {WITH_SIM && <Route path="/sim/discovery" element={<SimDiscovery />} />}
+            {WITH_SIM && <Route path="/sim/reconciliation" element={<SimReconciliation />} />}
+            {WITH_SIM && <Route path="/sim/reports" element={<SimReports />} />}
             {WITH_NMS && <Route path="/nms/analytics" element={<NmsAnalytics />} />}
             {WITH_NMS && <Route path="/nms/access" element={<AccessPage />} />}
             {WITH_NMS && <Route path="/nms/services" element={<ServicesPage />} />}
@@ -221,8 +297,16 @@ function Pages({ loadMe }: { loadMe: () => void }) {
             {WITH_GRID && <Route path="/log-sources" element={<LogSources />} />}
             <Route path="/settings" element={<Settings onMeChange={loadMe} />} />
             <Route path="/admin/deployments" element={<Deployments />} />
-            <Route path="*" element={<Notice title="Page not found">This address does not exist. Use the sidebar to continue.</Notice>} />
+            <Route path="*" element={<PageState title="Page not found">This address does not exist. Use the sidebar to continue.</PageState>} />
           </Routes>
         </Suspense>
+      </RouteErrorBoundary>
   );
+}
+
+/** Shown while a page's code loads: the shape of a page (title, KPI row, a card), not a spinner. */
+function PageSkeleton() {
+  return <div role="status" aria-label="Loading page" className="space-y-4 animate-fade-in">
+    <div className="skeleton h-6 w-56" /><div className="grid gap-2.5 grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-20" />)}</div>
+    <div className="skeleton h-64" /></div>;
 }

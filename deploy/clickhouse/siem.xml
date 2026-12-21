@@ -8,4 +8,15 @@
     </merge_tree>
     <!-- allow BACKUP/RESTORE to File('/backups/...') used by scripts/backup.sh -->
     <backups><allowed_path>/backups/</allowed_path></backups>
+    <!-- ClickHouse's own diagnostic logs had no expiry and reached ~40 GiB on production (part_log 11 GiB,
+         processors_profile_log 10 GiB, trace_log 10 GiB, query_log 5 GiB). Keep them short. Changing a system log's
+         TTL makes ClickHouse rename the old table to <name>_0 at start-up and create a new one; the _0 tables are
+         dropped by hand once (docs/OPERATIONS.md, "Storage"). -->
+    <query_log><ttl>event_date + INTERVAL 14 DAY DELETE</ttl></query_log>
+    <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
+    <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+    <trace_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></trace_log>
+    <processors_profile_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></processors_profile_log>
+    <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
+    <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
 </clickhouse>

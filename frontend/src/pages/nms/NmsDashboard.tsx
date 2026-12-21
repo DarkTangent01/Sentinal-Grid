@@ -3,7 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { fmtNum } from "../../lib/format";
-import { Card, Empty, Kpi, rowProps, Sev, TableWrap, Time } from "../../components/ui";
+import { Card, Empty, Kpi, Loading, PageHeader, rowProps, Sev, TableWrap, Time } from "../../components/ui";
+import { fmtPct0 } from "../../lib/format";
 import { availTone, fmtAvail, scoreTone } from "./nms";
 
 /** Sentinel NMS landing page: one row per network domain, built from each module's own overview API (no new data
@@ -23,12 +24,13 @@ export function NmsDashboard() {
   const svc = useOverview("svc", "/nms/services", {});
   const cap = useOverview("cap", "/nms/analytics/capacity", { days: 30 });
   const mw = useOverview("mw", "/nms/maintenance", {});
+  const isp = useOverview("isp", "/wan/summary", { group: "isp", range: "24h", size: 500 });
   const w = wan.data?.totals, s = sw.data?.totals, f = fw.data?.totals, v = vpn.data?.totals, b = bgp.data?.totals;
   const tServers = tac.data?.servers || [];
   return (
     <div className="space-y-4 min-w-0">
-      <p className="text-xs text-muted">Network health across ISP / WAN, devices, service checks, firewalls, switches, routing, VPN and AAA (last 24 hours unless a tile says otherwise).
-        Every tile opens its module.</p>
+      <PageHeader title="Network Dashboard" sub="Network health across ISP / WAN, devices, service checks, firewalls, switches, routing, VPN and AAA (last 24 hours unless a tile says otherwise). Every tile opens its module." />
+      <NetworkHealth sw={sw} wan={wan} av={av} alerts={alerts} isp={isp} />
       <Section title="ISP / WAN" to="/isp?tab=overview" q={wan}>
         {w && <div className="kpi-grid">
           <Kpi label="Circuits down" value={fmtNum(w.down)} tone={w.down ? "bad" : "ok"} sub={`${fmtNum(w.circuits)} monitored`} onClick={() => nav("/isp?tab=live&state=down")} />
@@ -112,6 +114,52 @@ export function NmsDashboard() {
   );
 }
 
+type Q = { data?: any; isLoading: boolean; error: unknown };
+/** The headline row of the brief (§7), each figure from an existing API:
+ *  devices and interfaces from /switches/overview, availability from /nms/analytics/availability (30 d),
+ *  alerts from /alerts, WAN links from /wan/overview and ISP availability from /wan/summary?group=isp. */
+function NetworkHealth({ sw, wan, av, alerts, isp }: { sw: Q; wan: Q; av: Q; alerts: Q; isp: Q }) {
+  const nav = useNavigate();
+  const t = sw.data?.totals;
+  const devs: any[] = sw.data?.switches || [];
+  const fresh = devs.filter((d) => d.freshness === "fresh");   // stale interface states are not current availability
+  const ifTotal = fresh.reduce((a, d) => a + (d.if_total || 0), 0), ifUp = fresh.reduce((a, d) => a + (d.if_up || 0), 0);
+  const w = wan.data?.totals;
+  const isps: any[] = (isp.data?.items || []).filter((r: any) => r.availability != null);
+  const ispCircuits = isps.reduce((a, r) => a + r.circuits, 0);
+  const ispAvail = ispCircuits ? isps.reduce((a, r) => a + r.availability * r.circuits, 0) / ispCircuits : null;
+  const notPolled = t ? (t.unknown || 0) + (t.paused || 0) : 0;
+  return (
+    <Card title="Network health">
+      {sw.isLoading ? <Loading q={sw} /> : <div className="kpi-grid">
+        <Kpi label="Total devices" value={t ? fmtNum(t.switches) : "—"} sub={t ? `${fmtNum(t.monitored)} monitored` : undefined} onClick={() => nav("/switches?tab=inventory")}
+          hint="Devices registered for SNMP monitoring." />
+        <Kpi label="Devices online" value={t ? fmtNum(t.online) : "—"} tone={t ? (t.online === t.monitored ? "ok" : undefined) : undefined} onClick={() => nav("/switches?tab=inventory&state=up")}
+          hint="Answered the last SNMP poll." />
+        <Kpi label="Devices offline" value={t ? fmtNum(t.offline) : "—"} tone={t?.offline ? "bad" : t ? "ok" : undefined} onClick={() => nav("/switches?tab=inventory&state=down")}
+          hint="Did not answer SNMP polling: unreachable or down." />
+        <Kpi label="Polling failed / not polled" value={t ? `${fmtNum(t.auth_failed)} / ${fmtNum(notPolled)}` : "—"} tone={t?.auth_failed ? "warn" : undefined}
+          hint="Polling failed: reachable but SNMP credentials were rejected. Not polled: unknown state or monitoring paused." />
+        <Kpi label="Interface availability" value={ifTotal ? fmtPct0((ifUp / ifTotal) * 100) : "—"} sub={ifTotal ? `${fmtNum(ifUp)} of ${fmtNum(ifTotal)} up · ${fresh.length} of ${devs.length} devices current` : "no device with current data"}
+          tone={ifTotal ? (ifUp / ifTotal < 0.9 ? "warn" : undefined) : undefined} onClick={() => nav("/nms/interfaces")}
+          hint="Interfaces operationally up, of all interfaces on devices whose last poll is current (stale devices are left out)." />
+        <Kpi label="Network availability (30 d)" value={av.data ? fmtAvail(av.data.summary.fleet_availability_pct) : "—"}
+          tone={av.data ? availTone(av.data.summary.fleet_availability_pct, 99.9) : undefined} onClick={() => nav("/nms/analytics?tab=availability")}
+          hint="Share of polls in the last 30 days in which devices were up (fleet average)." />
+        <Kpi label="Active network alerts" value={alerts.data ? fmtNum(alerts.data.total) : "—"} tone={alerts.data?.total ? "bad" : alerts.data ? "ok" : undefined}
+          onClick={() => nav("/alerts?product=nms")} hint="Network alerts that are new or under investigation." />
+        <Kpi label="Interfaces > 80 % utilised" value={t ? fmtNum(t.interfaces_over_80) : "—"} tone={t?.interfaces_over_80 ? "warn" : t ? "ok" : undefined}
+          onClick={() => nav("/nms/interfaces")} hint="Bandwidth: interfaces whose inbound or outbound utilisation is 80 % or more at the latest poll (devices with fresh data)." />
+        <Kpi label="WAN links up" value={w ? `${fmtNum(w.up)} / ${fmtNum(w.circuits)}` : "—"} tone={w ? (w.down ? "bad" : w.degraded ? "warn" : "ok") : undefined}
+          sub={w ? `${fmtNum(w.down)} down · ${fmtNum(w.degraded)} degraded` : undefined} onClick={() => nav("/isp?tab=live")} hint="Probed ISP / WAN circuits by current state." />
+        <Kpi label="ISP availability (24 h)" value={ispAvail != null ? fmtAvail(ispAvail) : "—"}
+          sub={ispAvail != null ? `${isps.length} ISP${isps.length === 1 ? "" : "s"} measured` : "no probe observations in 24 h"} onClick={() => nav("/isp?tab=analytics")}
+          hint="Circuit-weighted availability from ISP probe observations in the last 24 h." />
+      </div>}
+    </Card>
+  );
+}
+
 const ANOMALY_RULES = ["wireless_ssid_clients_anomaly", "wireless_ap_zero_clients", "switch_if_util_anomaly"];
 
 /** Open alerts of the seasonal anomaly rules (nms/anomaly.py): observed vs the usual value for this time of the week. */
@@ -134,8 +182,7 @@ function useOverview(key: string, path: string, params: Record<string, any> = { 
 function Section({ title, to, q, children }: { title: string; to: string; q: { isLoading: boolean; error: unknown }; children: ReactNode }) {
   return (
     <Card title={title} right={<Link className="link text-xs" to={to}>Open →</Link>}>
-      {q.isLoading ? <div className="text-sm text-muted">Loading…</div> :
-        q.error ? <div role="alert" className="text-sm text-red-300">Could not load {title}: {(q.error as Error).message}</div> : children}
+      {q.isLoading || q.error ? <Loading q={q} /> : children}
     </Card>
   );
 }

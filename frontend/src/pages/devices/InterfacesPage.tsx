@@ -11,7 +11,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, downloadUrl } from "../../lib/api";
 import { useMe } from "../../lib/context";
 import { getTimezone } from "../../lib/format";
-import { Card, Drawer, Empty, Kpi, Loading, Pager, SortTh, StatStrip, TableWrap, Time, rowProps, useDebounced } from "../../components/ui";
+import { Card, Drawer, Empty, Kpi, Loading, Pager, SortTh, StatStrip, TableWrap, Time, rowProps, useDebounced, PageHeader } from "../../components/ui";
 import { Bps, Flags, KV, Oper, SeriesChart, Util } from "../switches/common";
 import { type Brand, VendorMark } from "../../components/VendorMark";
 import { BandwidthChart } from "./InterfaceDetail";
@@ -50,11 +50,8 @@ export function InterfacesPage() {
   const quickTile = (k: string) => () => setParam("quick", query.quick === k ? "" : k);
 
   return <div className="space-y-4 min-w-0">
-    <div className="flex flex-wrap items-end justify-between gap-2">
-      <div><h1 className="page-title">Interfaces</h1>
-        <p className="text-xs text-muted mt-0.5">Choose a device to see only its interfaces, or browse every monitored interface.</p></div>
-      {summary.data && <span className="text-2xs text-subtle">Latest collected state · <Time v={summary.data.at} /></span>}
-    </div>
+    <PageHeader title="Interfaces" sub="Choose a device to see only its interfaces, or browse every monitored interface."
+      right={summary.data && <span className="text-2xs text-subtle">Latest collected state · <Time v={summary.data.at} /></span>} />
 
     <section aria-label="Interface overview" className="grid gap-2 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
       <Kpi label="Monitored devices" value={summary.data ? fmtCount(summary.data.devices.monitored) : "…"}

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { fmtBytes, fmtNum } from "../lib/format";
-import { Card, Empty, IpLink, Kpi, Loading, TableWrap, Time, rowProps, useExplore } from "../components/ui";
+import { Card, Empty, IpLink, Kpi, Loading, TableWrap, Time, rowProps, useExplore, useOwnPageHeader } from "../components/ui";
 import { TimeChart } from "../components/charts";
 import { Chart, axisStyle } from "../components/Chart";
 import { Names, SHADOW_LABEL, STATE_LABEL, StateBadge } from "./Policies";
@@ -12,6 +12,7 @@ import { FindingCompare } from "./Shadow";
 const NA = <span className="text-base text-slate-400">Not available</span>;
 
 export function PolicyDetail() {
+  useOwnPageHeader();   // draws its own <h1>
   const { fw = "", vdom = "", pid = "" } = useParams();
   const [win, setWin] = useState(30);
   const nav = useNavigate();

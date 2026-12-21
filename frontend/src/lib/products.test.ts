@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
-import { ADMIN, NAV, PRODUCT, activeItem, buildProducts, entryTarget, filterNav, productOfLocation, servedBy, toProduct } from "./products";
+import { PRODUCT, activeItem, buildProducts, entryTarget, filterNav, productOfLocation, servedBy, toProduct } from "./products";
+import { ADMIN_NAV, NAV, navOf } from "./navigation/resolve";
 
 const app = Object.values(import.meta.glob("../App.tsx", { query: "?raw", import: "default", eager: true }))[0] as string;
 const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]);
@@ -32,7 +33,7 @@ describe("product routing", () => {
     expect(entryTarget({ products: ["grid"], default_product: "nms" })).toBe("/grid");   // a stale default never widens access
   });
   it("highlights the item whose tab matches, else the path", () => {
-    const nms = [...NAV.nms, ADMIN];
+    const nms = navOf("nms");
     expect(activeItem(nms, "/isp", "?tab=sdwan")).toBe("/isp?tab=sdwan");
     expect(activeItem(nms, "/isp", "?tab=incidents&id=4")).toBe("/isp?tab=incidents");
     expect(activeItem(nms, "/isp", "")).toBe("/isp?tab=overview");
@@ -40,16 +41,16 @@ describe("product routing", () => {
     expect(activeItem(nms, "/tacacs", "?tab=servers")).toBe("/tacacs");
     expect(activeItem(nms, "/policies/shadow", "")).toBe("/policies/shadow");
     expect(activeItem(nms, "/nms", "")).toBe("/nms");
-    expect(activeItem([...NAV.grid, ADMIN], "/incidents/3", "")).toBe("/incidents");
-    expect(activeItem([...NAV.grid, ADMIN], "/settings", "")).toBe("/settings");
+    expect(activeItem(navOf("grid"), "/incidents/3", "")).toBe("/incidents");
+    expect(activeItem(navOf("grid"), "/settings", "")).toBe("/settings");
   });
   it("keeps each sidebar free of duplicates and dead links", () => {
-    for (const p of ["grid", "nms"] as const) {
-      const items = [...NAV[p], ADMIN].flatMap((g) => g.items);
+    for (const p of ["grid", "nms", "sim", "rum"] as const) {
+      const items = navOf(p).flatMap((g) => g.items);
       expect(new Set(items.map((i) => i.to)).size).toBe(items.length);
       expect(new Set(items.map((i) => i.label)).size).toBe(items.length);
-      for (const it of items) if (!it.planned) expect(routeExists(it.to), `${p}: ${it.to}`).toBe(true);
-      for (const it of items) if (!it.planned) {
+      for (const it of items) expect(routeExists(it.to), `${p}: ${it.to}`).toBe(true);
+      for (const it of items) {
         const owner = productOfLocation(it.to.split("?")[0], it.to.includes("?") ? it.to.slice(it.to.indexOf("?")) : "");
         expect(owner === null || owner === p, `${p} nav links to ${owner} page ${it.to}`).toBe(true);
       }
@@ -88,8 +89,8 @@ describe("single-product builds", () => {
     const nms = filterNav(NAV.nms, "nms").flatMap((g) => g.items.map((i) => i.to));
     expect(nms).not.toContain("/assets");
     expect(nms).toContain("/bgp");
-    const admin = filterNav([ADMIN], "nms")[0].items.map((i) => i.to);
-    expect(admin).toEqual(["/notifications", "/settings", "/admin/deployments"]);   // deployments are shared: both products
+    const admin = filterNav([ADMIN_NAV.nms], "nms")[0].items.map((i) => i.to);
+    expect(admin).toEqual(["/notifications", "/settings", "/admin/deployments"]);   // log sources are a Grid API: not in an NMS-only build
     const grid = filterNav(NAV.grid, "grid").flatMap((g) => g.items.map((i) => i.to));
     expect(grid).toEqual(NAV.grid.flatMap((g) => g.items.map((i) => i.to)));   // Grid nav has no NMS pages
   });

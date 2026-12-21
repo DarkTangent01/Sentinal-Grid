@@ -28,7 +28,7 @@ def test_path_classification_and_segment_boundaries():
     assert required_product("/api/v1/policies/x") == "nms" and required_product("/api/wan/overview") == "nms"
     assert alert_product("wan_flapping") == "nms" and alert_product("switch_unreachable") == "nms" and alert_product("isp_outage") == "nms"
     assert alert_product("port_scan") == "grid" and alert_product("tacacs_auth_failures") == "grid"
-    assert products_of(User(role="admin", products=[])) == ["grid", "nms"]
+    assert products_of(User(role="admin", products=[])) == ["grid", "nms", "sim", "rum"]
     assert products_of(User(role="analyst", products=["nms", "bogus"])) == ["nms"]
 
 
@@ -102,4 +102,35 @@ async def test_user_management_assigns_products_explicitly(api, db):
     me = (await g.get("/api/auth/me")).json()
     assert me["products"] == ["grid"] and me["default_product"] is None
     assert (await g.put("/api/auth/me/preferences", json={"default_product": "nms"})).status_code == 403
-    assert (await api.get("/api/auth/me", headers=h)).json()["products"] == ["grid", "nms"]   # admins: every product
+    assert (await api.get("/api/auth/me", headers=h)).json()["products"] == ["grid", "nms", "sim", "rum"]   # admins: every product
+
+
+async def test_me_carries_permissions_features_and_product_scoped_rules(api, db):
+    """The UI shapes navigation from /auth/me; detection rules are listed only for the account's products."""
+    await _users(db)
+    db.add_all([User(username="rumonly", password_hash=hash_password(PW), role="analyst", products=["rum"]),
+                User(username="nmsops", password_hash=hash_password(PW), role="analyst", products=["nms", "sim"],
+                     nms_roles=["network_operator"], sim_roles=["auditor"])])
+    from app.alerts.engine import ensure_default_rules
+    await ensure_default_rules(db)
+    await db.commit()
+    n, ops, r = await As.login(api, "nmsonly"), await As.login(api, "nmsops"), await As.login(api, "rumonly")
+    me = (await n.get("/api/auth/me")).json()
+    assert "nms.device.view" in me["permissions"] and "nms.device.access.view" not in me["permissions"]   # no NMS role
+    assert not any(p.startswith("sim.") for p in me["permissions"])
+    assert me["features"] == {"nms_config_changes": False, "access_terminal": True}
+    me = (await ops.get("/api/auth/me")).json()
+    assert {"nms.device.access.view", "nms.device.access.ssh", "sim.view", "sim.history.view"} <= set(me["permissions"])
+    assert "nms.device.access.credential.manage" not in me["permissions"] and "sim.settings.manage" not in me["permissions"]
+    assert (await r.get("/api/auth/me")).json()["permissions"] == []
+    # a RUM account may start in RUM
+    assert (await r.put("/api/auth/me/preferences", json={"default_product": "rum"})).json()["default_product"] == "rum"
+    # rules: only the account's products; ?product= narrows; a product the account lacks gives nothing
+    assert {x["product"] for x in (await r.get("/api/alert-rules")).json()} <= {"rum"}
+    nms_rules = (await n.get("/api/alert-rules")).json()
+    assert nms_rules and {x["product"] for x in nms_rules} == {"nms"}
+    assert (await n.get("/api/alert-rules", params={"product": "grid"})).json() == []
+    a = await As.login(api, "admin1")
+    adm = (await a.get("/api/alert-rules", params={"product": "grid"})).json()
+    assert adm and {x["product"] for x in adm} == {"grid"} and any(x["key"] == "port_scan" for x in adm)
+    assert (await a.get("/api/alert-rules", params={"product": "sim"})).status_code == 422

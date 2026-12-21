@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { Me } from "../lib/context";
 import { fmtAgo } from "../lib/format";
-import { ADMIN, NAV, PRODUCT, Product, activeItem, lastPathOf } from "../lib/products";
+import { PRODUCT, Product, activeItem, lastPathOf } from "../lib/products";
+import { resolveNav } from "../lib/navigation/resolve";
 import { SentinelMark } from "./Brand";
 
 // 24×24 stroke icons (inline, no icon dependency)
@@ -78,10 +79,6 @@ function useGroupState(product: Product): [Record<string, boolean>, (t: string, 
 }
 
 /** Product glyphs for menus (the platform mark stays the same; this marks the product's domain). */
-export function ProductMark({ product, size = 18 }: { product: Product; size?: number }) {
-  return <SentinelMark size={size} tone={product} />;
-}
-
 const CHEVRON = <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>;
 
 export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, lastIngest }: {
@@ -91,16 +88,19 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
   const nav = useNavigate();
   const grid = me.products.includes("grid");
   const nms = me.products.includes("nms");
+  const rumOn = me.products.includes("rum");
   const gAlerts = useQuery({ queryKey: ["open-alert-count", "grid"], queryFn: () => api<any>("/alerts", { params: { status: ["new", "investigating"], size: 1, product: "grid" } }),
     refetchInterval: 60_000, staleTime: 30_000, enabled: grid && product === "grid" });
   const nAlerts = useQuery({ queryKey: ["open-alert-count", "nms"], queryFn: () => api<any>("/alerts", { params: { status: ["new", "investigating"], size: 1, product: "nms" } }),
     refetchInterval: 60_000, staleTime: 30_000, enabled: nms && product === "nms" });
   const incidents = useQuery({ queryKey: ["open-incident-count"], queryFn: () => api<any>("/incidents", { params: { status: ["open", "in_progress"], size: 1 } }),
     refetchInterval: 60_000, staleTime: 30_000, enabled: grid && product === "grid" });
+  const rAlerts = useQuery({ queryKey: ["open-alert-count", "rum"], queryFn: () => api<any>("/alerts", { params: { status: ["new", "investigating"], size: 1, product: "rum" } }),
+    refetchInterval: 60_000, staleTime: 30_000, enabled: rumOn && product === "rum" });
   const wanInc = useQuery({ queryKey: ["open-wan-incident-count"], queryFn: () => api<any>("/wan/incidents", { params: { open_only: true, size: 1 } }),
     refetchInterval: 60_000, staleTime: 30_000, enabled: nms && product === "nms" });
   const badges: Record<string, number> = { grid_alerts: gAlerts.data?.total ?? 0, nms_alerts: nAlerts.data?.total ?? 0,
-    incidents: incidents.data?.total ?? 0, wan_incidents: wanInc.data?.total ?? 0 };
+    incidents: incidents.data?.total ?? 0, wan_incidents: wanInc.data?.total ?? 0, rum_alerts: rAlerts.data?.total ?? 0 };
   const [gstate, setGroup] = useGroupState(product);
   const [menu, setMenu] = useState(false);
   // collapsed rail applies on desktop only; the mobile drawer is always full width
@@ -108,7 +108,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
   const ingestAge = lastIngest ? (Date.now() - Date.parse(lastIngest.replace(" ", "T") + (/[zZ+]/.test(lastIngest.slice(19)) ? "" : "Z"))) / 1000 : null;
   const live = ingestAge !== null && ingestAge < 180;
   const initials = me.username.slice(0, 2).toUpperCase();
-  const groups = [...NAV[product], ADMIN];
+  const groups = resolveNav(product, me);   // this product only; entries the account may use and the server has on
   const active = activeItem(groups, loc.pathname, loc.search);
   const others = me.products.filter((p) => p !== product);
   const sw = (p: Product) => { setMenu(false); nav(lastPathOf(p)); };
@@ -116,7 +116,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
 
   return (
     <aside id="sidebar" aria-label="Sidebar"
-      className={`fixed inset-y-0 left-0 z-40 shrink-0 bg-nav border-r border-line flex flex-col transition-[transform,width] duration-200 ease-out
+      className={`nav-dark fixed inset-y-0 left-0 z-40 shrink-0 bg-nav border-r border-line flex flex-col transition-[transform,width] duration-200 ease-out
         w-60 lg:static lg:translate-x-0 ${rail ? "lg:w-[4rem]" : "lg:w-60"} ${open ? "translate-x-0 shadow-pop" : "-translate-x-full"}`}>
       {/* brand + product switcher */}
       <div className={`relative flex items-center gap-2.5 h-14 px-3.5 border-b border-line ${rail ? "lg:justify-center lg:px-0" : ""}`}>
@@ -151,8 +151,7 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
       {/* navigation */}
       <nav aria-label={`${PRODUCT[product].name} navigation`} className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1">
         {groups.map((g) => {
-          const items = g.items.filter((it) => !it.admin || me.role === "admin");
-          if (!items.length) return null;
+          const items = g.items;
           const holdsActive = items.some((it) => it.to === active);
           const isFolded = !rail && !(gstate[g.title] ?? holdsActive);
           const gid = `nav-${product}-${g.title.replace(/\W+/g, "-")}`;
@@ -166,11 +165,6 @@ export function Sidebar({ me, product, open, collapsed, setCollapsed, onLogout, 
             {!isFolded && <ul id={gid} className="space-y-px mt-0.5 mb-2">
               {items.map((it) => {
                 const isActive = it.to === active;
-                if (it.planned) return (
-                  <li key={it.to}><span title={it.planned} aria-disabled="true"
-                    className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-subtle/70 cursor-not-allowed ${rail ? "lg:justify-center lg:px-0" : ""}`}>
-                    <span className="shrink-0">{ICONS[it.icon]}</span><span className={`truncate flex-1 ${rail ? "lg:hidden" : ""}`}>{it.label}</span>
-                    <span className={`pill bg-chip text-subtle ${rail ? "lg:hidden" : ""}`}>planned</span></span></li>);
                 const n = it.badge ? badges[it.badge] : 0;
                 return (
                 <li key={it.to}>

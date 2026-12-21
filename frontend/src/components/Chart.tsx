@@ -7,8 +7,8 @@ import { Theme, useTheme } from "../lib/theme";
  *  slate. It keeps clear of the status hues (no green / red / amber / orange), so a categorical series is never
  *  mistaken for "healthy" or "down". Night values are lifted for contrast on graphite, day values darkened for white. */
 export const PALETTES: Record<Theme, string[]> = {
-  dark: ["#2dd4bf", "#818cf8", "#38bdf8", "#94a3b8", "#f472b6", "#c084fc", "#e7c58f", "#cbd5e1"],
-  light: ["#0f766e", "#4f46e5", "#0284c7", "#64748b", "#db2777", "#9333ea", "#a16207", "#1e293b"],
+  dark: ["#60a5fa", "#2dd4bf", "#a78bfa", "#94a3b8", "#f472b6", "#22d3ee", "#e7c58f", "#cbd5e1"],
+  light: ["#2563eb", "#0d9488", "#7c3aed", "#64748b", "#db2777", "#0891b2", "#a16207", "#1e293b"],
 };
 /** Severity, identical in every module (docs/design-system.md). */
 export const SEV_HEX: Record<string, string> = { critical: "#ef4444", high: "#f97316", medium: "#f59e0b", low: "#38bdf8", informational: "#64748b" };
@@ -28,8 +28,8 @@ function cssColor(name: string, fallback: string): string {
  *  needs a second cue for colour-blind readers), muted = secondary context. */
 export type SeriesRole = "primary" | "alert" | "warn" | "muted";
 export const SERIES_ROLE: Record<Theme, Record<SeriesRole, string>> = {
-  light: { get primary() { return cssColor("--chart-primary", "#0d9488"); }, alert: "#dc2626", warn: "#d97706", muted: "#94a3b8" },
-  dark: { get primary() { return cssColor("--chart-primary", "#2dd4bf"); }, alert: "#ef4444", warn: "#f59e0b", muted: "#64748b" },
+  light: { get primary() { return cssColor("--chart-primary", "#2563eb"); }, alert: "#dc2626", warn: "#d97706", muted: "#94a3b8" },
+  dark: { get primary() { return cssColor("--chart-primary", "#60a5fa"); }, alert: "#ef4444", warn: "#f59e0b", muted: "#64748b" },
 };
 /** Operational state colours for charts, graphs and status bars (one definition for every module).
  *  ok = up / established / healthy, warn = degraded, bad = down / failed / lost, unknown = no data, paused = not monitored.
@@ -51,12 +51,12 @@ export const seriesColor = (theme: Theme, color: string | undefined, i: number, 
   (color && color in SERIES_ROLE[theme] ? SERIES_ROLE[theme][color as SeriesRole] : color)
   ?? (name && /^(other|unknown)$/i.test(name) ? SERIES_ROLE[theme].muted : PALETTES[theme][i % 8]);
 /** Sequential (magnitude) ramp, one hue, low → high. */
-export const SEQUENTIAL: Record<Theme, string[]> = { light: ["#ccfbf1", "#14b8a6", "#115e59"], dark: ["#143d40", "#14b8a6", "#99f6e4"] };
+export const SEQUENTIAL: Record<Theme, string[]> = { light: ["#dbeafe", "#3b82f6", "#1e3a8a"], dark: ["#172554", "#3b82f6", "#bfdbfe"] };
 
 /** Neutral chart chrome per theme. Mirrors the --chart-* tokens in index.css. */
 export const CHART_THEME: Record<Theme, { text: string; strong: string; axis: string; split: string; tooltip: string; tooltipBorder: string; surface: string; land: string }> = {
   dark: { text: "#94a3b8", strong: "#f1f5f9", axis: "#2e3b51", split: "#242f42", tooltip: "#273449", tooltipBorder: "#42526c", surface: "#1a2333", land: "#2c3a51" },
-  light: { text: "#5c6a7f", strong: "#0f172a", axis: "#dee4ec", split: "#eef2f6", tooltip: "#ffffff", tooltipBorder: "#dee4ec", surface: "#ffffff", land: "#e2e8f0" },
+  light: { text: "#64748b", strong: "#111827", axis: "#e2e8f0", split: "#f1f5f9", tooltip: "#ffffff", tooltipBorder: "#e2e8f0", surface: "#ffffff", land: "#e2e8f0" },
 };
 
 for (const [name, c] of Object.entries(CHART_THEME) as [Theme, (typeof CHART_THEME)[Theme]][]) {
@@ -74,13 +74,17 @@ for (const [name, c] of Object.entries(CHART_THEME) as [Theme, (typeof CHART_THE
 /** ECharts wrapper. The container is width:100% + min-width:0 so it always takes its size from the card,
  *  and a ResizeObserver keeps the canvas in sync after navigation, filtering and viewport changes.
  *  Switching day/night re-creates the instance with the matching registered theme. */
-export function Chart({ option, height = 260, onClick, ariaLabel }: { option: echarts.EChartsCoreOption; height?: number;
-  onClick?: (p: any) => void; ariaLabel?: string }) {
+export function Chart({ option, height = 260, onClick, onZoom, ariaLabel }: { option: echarts.EChartsCoreOption; height?: number;
+  onClick?: (p: any) => void; ariaLabel?: string;
+  /** Called with the visible time span (ms) after zooming / panning a time axis with dataZoom; null when fully zoomed out. */
+  onZoom?: (span: [number, number] | null) => void }) {
   const { theme } = useTheme();
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   const clickRef = useRef(onClick);
   clickRef.current = onClick;
+  const zoomRef = useRef(onZoom);
+  zoomRef.current = onZoom;
   const optRef = useRef(option);
   optRef.current = option;
 
@@ -97,6 +101,12 @@ export function Chart({ option, height = 260, onClick, ariaLabel }: { option: ec
     const c = echarts.init(ref.current, `siem-${theme}`, { renderer: "canvas" });
     inst.current = c;
     c.on("click", (p) => clickRef.current?.(p));
+    c.on("datazoom", () => {
+      const dz = (c.getOption() as any).dataZoom?.[0];
+      if (!dz || !zoomRef.current) return;
+      const full = (dz.start ?? 0) <= 0 && (dz.end ?? 100) >= 100;
+      zoomRef.current(full ? null : [Number(dz.startValue), Number(dz.endValue)]);
+    });
     apply(c, optRef.current);
     let frame = 0;
     const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => c.resize()); });

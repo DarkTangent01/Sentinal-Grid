@@ -6,11 +6,10 @@
 
 /* ---- Sentinel design tokens (docs/design-system.md) ----
    RGB triplets so Tailwind opacity modifiers work.
-   Night (default): graphite / slate, never pure black; long-session comfort, restrained accents.
-   Day: cool-slate canvas, white surfaces, slate text; a serious enterprise light theme, not a white template.
-   Accents: primary actions are teal in both products (--solid-brand). The product accent (--accent, Tailwind "brand")
-   is teal for Sentinel Grid and indigo for Sentinel NMS (<html data-product>); it marks selected navigation, the
-   product mark and the product's own chart series. Status colours mean status, nothing else. */
+   Day (default): #F8FAFC canvas, white cards, #111827 text, #E2E8F0 borders, #2563EB primary.
+   Night (optional): graphite / slate, never pure black. Both themes share every component; only tokens differ.
+   One accent for all four products (Sentinel blue); a product is identified by its mark and name, never a theme.
+   The sidebar is #111827 in both themes (.nav-dark). Status colours mean status, nothing else. */
 :root {
   --bg: 17 24 39;              /* #111827 application background */
   --surface-2: 12 18 31;       /* #0C121F sidebar / header (deeper graphite) */
@@ -27,15 +26,15 @@
   --text-muted: 203 213 225;   /* #CBD5E1 secondary */
   --text-subtle: 148 163 184;  /* #94A3B8 muted */
   --text-disabled: 100 116 139;/* #64748B */
-  --accent: 45 212 191;        /* #2DD4BF Sentinel Grid product accent (teal) */
+  --accent: 96 165 250;        /* #60A5FA Sentinel blue (night) */
   --accent-2: 129 140 248;     /* #818CF8 secondary accent (indigo) */
-  --solid-brand: 20 184 166;   /* #14B8A6 primary action, #042F2E text (6.6:1) */
-  --solid-brand-hover: 45 212 191;
-  --solid-on: 4 47 46;
-  --focus: 45 212 191;
+  --solid-brand: 37 99 235;    /* #2563EB primary action, white text (5.2:1) */
+  --solid-brand-hover: 29 78 216;
+  --solid-on: 255 255 255;
+  --focus: 96 165 250;
   --nav: 12 18 31;
   --nav-active: 33 44 63;
-  --nav-indicator: 45 212 191;
+  --nav-indicator: 96 165 250;
   --ok: 34 197 94;             /* #22C55E */
   --warn: 245 158 11;          /* #F59E0B */
   --bad: 239 68 68;            /* #EF4444 */
@@ -50,7 +49,7 @@
   --shadow-card: 0.35;
   --scrim: 2 6 23;
   --sidebar-w: 15rem;
-  --chart-primary: 45 212 191;
+  --chart-primary: 96 165 250;
   --chart-text: 148 163 184;
   --chart-strong: 241 245 249;
   --chart-axis: 46 59 81;
@@ -58,38 +57,36 @@
   --chart-tooltip: 39 52 73;
   color-scheme: dark;
 }
-/* Sentinel NMS: indigo product accent (teal stays the action colour) */
-:root[data-product="nms"] { --accent: 129 140 248; --chart-primary: 129 140 248; --nav-indicator: 129 140 248; }
 
 :root.light {
-  --bg: 241 244 248;           /* #F1F4F8 cool-slate canvas */
-  --surface-2: 255 255 255;    /* sidebar / header */
-  --surface: 255 255 255;      /* cards */
-  --surface-tile: 247 249 251; /* #F7F9FB */
-  --surface-3: 255 255 255;
-  --surface-hover: 238 242 246;/* #EEF2F6 */
-  --chip: 232 237 243;         /* #E8EDF3 */
-  --chip-strong: 214 222 232;  /* #D6DEE8 */
-  --code: 246 248 251;         /* #F6F8FB */
-  --border: 222 228 236;       /* #DEE4EC */
-  --border-strong: 200 209 221;/* #C8D1DD */
-  --text: 15 23 42;            /* #0F172A */
-  --text-muted: 51 65 85;      /* #334155 secondary */
-  --text-subtle: 92 106 127;   /* #5C6A7F muted (5.4:1 on white) */
+  --bg: 248 250 252;           /* #F8FAFC main background */
+  --surface-2: 255 255 255;    /* header */
+  --surface: 255 255 255;      /* #FFFFFF cards */
+  --surface-tile: 248 250 252; /* #F8FAFC tiles inside a card */
+  --surface-3: 255 255 255;    /* menus, dialogs */
+  --surface-hover: 241 245 249;/* #F1F5F9 */
+  --chip: 241 245 249;         /* #F1F5F9 */
+  --chip-strong: 226 232 240;  /* #E2E8F0 */
+  --code: 248 250 252;
+  --border: 226 232 240;       /* #E2E8F0 */
+  --border-strong: 203 213 225;/* #CBD5E1 */
+  --text: 17 24 39;            /* #111827 primary text */
+  --text-muted: 71 85 105;     /* #475569 secondary emphasis */
+  --text-subtle: 100 116 139;  /* #64748B secondary text (4.8:1 on white) */
   --text-disabled: 148 163 184;
-  --accent: 15 118 110;        /* #0F766E */
-  --accent-2: 79 70 229;       /* #4F46E5 */
-  --solid-brand: 15 118 110;   /* #0F766E primary action, white text (5.5:1) */
-  --solid-brand-hover: 17 94 89;
+  --accent: 37 99 235;         /* #2563EB Sentinel blue */
+  --accent-2: 79 70 229;
+  --solid-brand: 37 99 235;    /* #2563EB primary action, white text (5.2:1) */
+  --solid-brand-hover: 29 78 216; /* #1D4ED8 */
   --solid-on: 255 255 255;
-  --focus: 13 148 136;
-  --nav: 255 255 255;
-  --nav-active: 236 247 245;   /* teal-tinted selection */
-  --nav-indicator: 13 148 136;
-  --ok: 21 128 61;
-  --warn: 180 83 9;
-  --bad: 185 28 28;
-  --info: 3 105 161;
+  --focus: 37 99 235;
+  --nav: 17 24 39;             /* #111827 sidebar (see .nav-dark) */
+  --nav-active: 31 41 55;
+  --nav-indicator: 96 165 250;
+  --ok: 22 163 74;             /* #16A34A success */
+  --warn: 217 119 6;           /* #D97706 warning */
+  --bad: 220 38 38;            /* #DC2626 critical */
+  --info: 2 132 199;           /* #0284C7 information */
   --unknown: 100 116 139;
   --sev-critical: 220 38 38;
   --sev-high: 234 88 12;
@@ -97,17 +94,27 @@
   --sev-low: 2 132 199;
   --sev-info: 100 116 139;
   --shadow: 15 23 42;
-  --shadow-card: 0.06;
+  --shadow-card: 0.05;
   --scrim: 15 23 42;
-  --chart-primary: 13 148 136;
-  --chart-text: 92 106 127;
-  --chart-strong: 15 23 42;
-  --chart-axis: 222 228 236;
-  --chart-split: 238 242 246;
+  --chart-primary: 37 99 235;
+  --chart-text: 100 116 139;
+  --chart-strong: 17 24 39;
+  --chart-axis: 226 232 240;
+  --chart-split: 241 245 249;
   --chart-tooltip: 255 255 255;
   color-scheme: light;
 }
-:root.light[data-product="nms"] { --accent: 79 70 229; --chart-primary: 79 70 229; --nav-indicator: 79 70 229; --nav-active: 238 240 253; }
+
+/* The sidebar is #111827 in both themes: its subtree takes night surfaces and text (the palette comes from tailwind.config.js). */
+.nav-dark {
+  --nav: 17 24 39; --nav-active: 31 41 55; --nav-indicator: 96 165 250;
+  --surface: 31 41 55; --surface-2: 17 24 39; --surface-3: 31 41 55; --surface-hover: 31 41 55; --surface-tile: 31 41 55;
+  --border: 31 41 55; --border-strong: 55 65 81; --chip: 55 65 81; --chip-strong: 75 85 99;
+  --text: 243 244 246; --text-muted: 209 213 219; --text-subtle: 156 163 175; --text-disabled: 107 114 128;
+  --accent: 96 165 250; --focus: 96 165 250; --solid-on: 255 255 255;
+  --c-white: 255 255 255;
+  color-scheme: dark;
+}
 
 /* restrained theme cross-fade: only colour properties, only while switching (html.theme-switching set for ~200 ms) */
 html.theme-switching, html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after {
@@ -129,6 +136,7 @@ html.theme-switching, html.theme-switching *, html.theme-switching *::before, ht
 @layer components {
   /* ---- typography ---- */
   .page-title { @apply text-[22px] font-semibold tracking-tight text-slate-100; }
+  .page-sub { @apply text-xs text-muted mt-0.5 max-w-3xl; }
   .section-title { @apply text-[15px] font-semibold text-slate-100; }
   .eyebrow { @apply text-xs font-medium text-subtle; }
   .metric { @apply text-xl xl:text-[22px] leading-tight font-semibold tracking-tight tabular-nums; }
